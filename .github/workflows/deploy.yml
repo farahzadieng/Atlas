@@ -40,6 +40,7 @@ jobs:
         run: test -s dist/index.html && test -s dist/sw.js
 
       - name: Deploy to ArvanCloud
+        shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ARVAN_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ARVAN_SECRET_KEY }}
@@ -48,23 +49,57 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
           ARVAN_ENDPOINT: ${{ secrets.ARVAN_ENDPOINT }}
           ARVAN_BUCKET: ${{ secrets.ARVAN_BUCKET }}
+          ARVAN_SITE_URL: ${{ vars.ARVAN_SITE_URL || 'https://atlas-manager.s3-website.ir-central1.arvanstorage.ir' }}
 
         run: |
           aws --version
 
           aws configure set default.s3.addressing_style path
 
-          aws s3 sync ./dist/ "s3://${ARVAN_BUCKET}/" \
+          # Upload existing objects again so this also repairs their ACLs.
+          aws s3 cp ./dist/ "s3://${ARVAN_BUCKET}/" \
+            --recursive \
+            --acl public-read \
             --exclude "index.html" \
+            --exclude "_headers" \
             --exclude "sw.js" \
             --endpoint-url "$ARVAN_ENDPOINT"
 
+          downloaded="$(mktemp)"
+          trap 'rm -f "$downloaded"' EXIT
+
+          check_public_file() {
+            local key="$1"
+            local content_type
+            content_type="$(curl --fail --silent --show-error --compressed \
+              --max-time 15 --retry 3 --retry-all-errors \
+              --output "$downloaded" --write-out '%{content_type}' \
+              "${ARVAN_SITE_URL%/}/${key}")"
+            cmp "dist/${key}" "$downloaded"
+            case "$key:$content_type" in
+              *.js:application/javascript*|*.js:text/javascript*|*.css:text/css*) ;;
+              *.js:*|*.css:*)
+                echo "Unexpected Content-Type for ${key}: ${content_type}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          while IFS= read -r -d '' file; do
+            check_public_file "${file#dist/}"
+          done < <(find dist -type f ! -name index.html ! -name sw.js ! -name _headers -print0)
+
           aws s3 cp ./dist/index.html "s3://${ARVAN_BUCKET}/index.html" \
+            --acl public-read \
             --content-type "text/html" \
             --cache-control "no-cache, max-age=0, must-revalidate" \
             --endpoint-url "$ARVAN_ENDPOINT"
+          check_public_file index.html
 
           aws s3 cp ./dist/sw.js "s3://${ARVAN_BUCKET}/sw.js" \
+            --acl public-read \
             --content-type "application/javascript" \
             --cache-control "no-cache, max-age=0, must-revalidate" \
             --endpoint-url "$ARVAN_ENDPOINT"
+
+          check_public_file sw.js
