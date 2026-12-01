@@ -2,6 +2,8 @@ import {
   useState,
   useRef,
   useEffect,
+  useEffectEvent,
+  useMemo,
   useLayoutEffect,
   useCallback,
 } from 'react'
@@ -16,6 +18,8 @@ import {
   X,
   Menu,
   Check,
+  FolderPlus,
+  History,
 } from 'lucide-react'
 import {
   db,
@@ -25,8 +29,14 @@ import {
   type Project,
   type Card,
   type Prompt,
+  type Activity,
 } from './db'
-import { matchesCardFilter, textMatches, typeText } from './presentation'
+import {
+  getRecentlyUpdatedProjects,
+  matchesCardFilter,
+  textMatches,
+  typeText,
+} from './presentation'
 import { Inbox } from './views/Inbox'
 import { ProjectModal } from './forms/ProjectModal'
 import { CardModal } from './forms/CardModal'
@@ -39,6 +49,23 @@ import { Prompts } from './views/Prompts'
 import { Settings } from './views/Settings'
 
 import { initialEntry, type NavigationEntry, type Page } from './navigation'
+
+const navigation = [
+  ['dashboard', 'داشبورد', LayoutDashboard, 'D'],
+  ['projects', 'پروژه‌ها', FolderKanban, 'P'],
+  ['planner', 'برنامه و کارها', CalendarDays, 'T'],
+  ['prompts', 'مدیریت پرامپت', BookOpen, 'M'],
+  ['inbox', 'اینباکس', InboxIcon, 'I'],
+  ['settings', 'تنظیمات', Settings2, 'S'],
+] as const
+
+const sidebarItems = [
+  ...navigation,
+  ['new-project', 'ایجاد پروژه جدید', FolderPlus, 'N'],
+  ['latest-project', 'آخرین پروژهٔ به‌روزشده', History, 'L'],
+] as const
+
+type SidebarItem = (typeof sidebarItems)[number][0]
 
 function App() {
   const [entry, setEntry] = useState<NavigationEntry>(
@@ -61,6 +88,16 @@ function App() {
     ),
     [cardForm, setCardForm] = useState<Card | null | undefined>(undefined),
     [promptForm, setPromptForm] = useState<Prompt | null | undefined>(undefined)
+  const [focusProjectTitle, setFocusProjectTitle] = useState(false)
+  const [shortcutArmed, setShortcutArmed] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const modalOpen =
+    projectForm !== undefined ||
+    cardForm !== undefined ||
+    promptForm !== undefined
+  const shortcutPrefix = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
+    ? '⌘ J'
+    : 'Ctrl J'
   const [focusedCardId, setFocusedCardId] = useState(entry.cardId)
   const [dashQuery, setDashQuery] = useState(''),
     [newCategory, setNewCategory] = useState(''),
@@ -71,7 +108,33 @@ function App() {
   const loadedProjects = useLiveQuery(() => db.projects.toArray(), [])
   const projects = loadedProjects ?? []
   const projectTypes = useLiveQuery(() => db.projectTypes.toArray(), []) ?? []
-  const cards = useLiveQuery(() => db.cards.toArray(), []) ?? []
+  const loadedCards = useLiveQuery(() => db.cards.toArray(), [])
+  const cards = loadedCards ?? []
+  const activitySummary = useLiveQuery(async () => {
+    const latestActivity = new Map<string, number>()
+    const activities: Activity[] = []
+    await db.activity
+      .orderBy('createdAt')
+      .reverse()
+      .each((activity) => {
+        if (activities.length < 8) activities.push(activity)
+        if (!latestActivity.has(activity.projectId)) {
+          latestActivity.set(activity.projectId, activity.createdAt)
+        }
+      })
+    return { activities, latestActivity }
+  }, [])
+  const recentProjects = useMemo(
+    () =>
+      loadedProjects && loadedCards && activitySummary
+        ? getRecentlyUpdatedProjects(
+            loadedProjects,
+            loadedCards,
+            activitySummary.latestActivity,
+          )
+        : undefined,
+    [loadedProjects, loadedCards, activitySummary],
+  )
   const prompts = useLiveQuery(() => db.prompts.toArray(), []) ?? []
   const inbox = useLiveQuery(() => db.inbox.toArray(), []) ?? []
   useEffect(() => {
@@ -114,6 +177,7 @@ function App() {
       const next: NavigationEntry | undefined = event.state?.atlas
       if (next) {
         setProjectForm(undefined)
+        setFocusProjectTitle(false)
         setCardForm(undefined)
         setPromptForm(undefined)
         openEntry(
@@ -196,14 +260,94 @@ function App() {
         !projects.find((p) => p.id === c.projectId)?.archivedAt,
     )
     .sort((a, b) => b.updatedAt - a.updatedAt)
-  const navigation: [Page, string, typeof LayoutDashboard][] = [
-    ['dashboard', 'داشبورد', LayoutDashboard],
-    ['projects', 'پروژه‌ها', FolderKanban],
-    ['planner', 'برنامه و کارها', CalendarDays],
-    ['prompts', 'مدیریت پرامپت', BookOpen],
-    ['inbox', 'اینباکس', InboxIcon],
-    ['settings', 'تنظیمات', Settings2],
-  ]
+  function openSidebarItem(id: SidebarItem, fromKeyboard = false) {
+    if (id === 'new-project') {
+      setFocusProjectTitle(fromKeyboard)
+      setDrawer(false)
+      setProjectForm(null)
+      return
+    }
+
+    if (id === 'latest-project') {
+      setDrawer(false)
+      if (recentProjects?.[0]) go('project', recentProjects[0].id)
+      else
+        toast(
+          recentProjects
+            ? 'هنوز پروژه‌ای ثبت نشده است.'
+            : 'پروژه‌ها در حال بارگذاری‌اند.',
+        )
+      return
+    }
+
+    go(id)
+  }
+
+  const runShortcut = useEffectEvent((id: SidebarItem) => {
+    openSidebarItem(id, true)
+    if (id !== 'new-project') mainRef.current?.focus({ preventScroll: true })
+  })
+  const canUseShortcut = useEffectEvent(() => !modalOpen)
+
+  useEffect(() => {
+    let timer: number | undefined
+
+    function cancelShortcut() {
+      if (timer === undefined) return
+      window.clearTimeout(timer)
+      timer = undefined
+      setShortcutArmed(false)
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || !canUseShortcut()) {
+        cancelShortcut()
+        return
+      }
+
+      const key = event.code.startsWith('Key')
+        ? event.code.slice(3)
+        : event.key.toUpperCase()
+      const primaryModifier = event.metaKey || event.ctrlKey
+
+      if (key === 'J' && primaryModifier && !event.altKey && !event.shiftKey) {
+        event.preventDefault()
+        if (event.repeat) return
+        cancelShortcut()
+        setShortcutArmed(true)
+        timer = window.setTimeout(cancelShortcut, 2500)
+        return
+      }
+
+      if (
+        timer === undefined ||
+        ['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)
+      )
+        return
+      cancelShortcut()
+      if (event.repeat || primaryModifier || event.altKey || event.shiftKey)
+        return
+
+      const item = sidebarItems.find(([, , , shortcut]) => shortcut === key)
+      if (item) {
+        event.preventDefault()
+        runShortcut(item[0])
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('pointerdown', cancelShortcut)
+    window.addEventListener('blur', cancelShortcut)
+    window.addEventListener('popstate', cancelShortcut)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('pointerdown', cancelShortcut)
+      window.removeEventListener('blur', cancelShortcut)
+      window.removeEventListener('popstate', cancelShortcut)
+    }
+  }, [])
+
   async function removeProject(p: Project) {
     if (
       !window.confirm(
@@ -277,7 +421,10 @@ function App() {
   }
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${drawer ? 'open' : ''}`}>
+      <aside
+        className={`sidebar ${drawer ? 'open' : ''}`}
+        data-shortcut-armed={shortcutArmed}
+      >
         <div className="brand">
           <img
             className="brand-icon"
@@ -301,10 +448,10 @@ function App() {
         </div>
         <p className="side-label">فضای کار</p>
         <nav>
-          {navigation.map(([id, label, Icon]) => (
+          {sidebarItems.map(([id, label, Icon, shortcut]) => (
             <button
               key={id}
-              onClick={() => go(id)}
+              onClick={() => openSidebarItem(id)}
               className={`nav-entry ${page === id || (page === 'project' && id === 'projects') ? 'active' : ''}`}
             >
               <Icon size={19} />
@@ -312,6 +459,13 @@ function App() {
               {id === 'inbox' && inbox.length > 0 && (
                 <span className="mini-count">{inbox.length}</span>
               )}
+              <kbd
+                dir="ltr"
+                className="sidebar-shortcut"
+                aria-label={`${shortcutPrefix} و سپس ${shortcut}`}
+              >
+                {shortcutPrefix} · {shortcut}
+              </kbd>
             </button>
           ))}
         </nav>
@@ -332,11 +486,13 @@ function App() {
           aria-label="بستن منو"
         />
       )}
-      <main className="main-area">
+      <main ref={mainRef} tabIndex={-1} className="main-area">
         <header className="topbar">
           <div className="head-crumb">
             <button
               className="icon-button menu"
+              aria-label="باز کردن منو"
+              aria-expanded={drawer}
               onClick={() => setDrawer(true)}
             >
               <Menu size={22} />
@@ -369,13 +525,10 @@ function App() {
               setFilter={setFilter}
               mainTasks={mainTasks}
               projects={projects}
-              searchShortcutEnabled={
-                !drawer &&
-                projectForm === undefined &&
-                cardForm === undefined &&
-                promptForm === undefined
-              }
+              searchShortcutEnabled={!drawer && !modalOpen}
               cards={cards}
+              activities={activitySummary?.activities ?? []}
+              recentProjects={recentProjects}
               setProjectForm={setProjectForm}
             />
           )}
@@ -465,9 +618,14 @@ function App() {
         <ProjectModal
           projectTypes={projectTypes}
           initial={projectForm}
-          onClose={() => setProjectForm(undefined)}
+          focusTitle={focusProjectTitle}
+          onClose={() => {
+            setProjectForm(undefined)
+            setFocusProjectTitle(false)
+          }}
           onSaved={(p) => {
             setProjectForm(undefined)
+            setFocusProjectTitle(false)
             toast('پروژه ذخیره شد.')
             go('project', p.id)
           }}

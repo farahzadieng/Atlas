@@ -1,12 +1,6 @@
 import { Search, FolderKanban, ArrowLeft, History } from 'lucide-react'
+import { textMatches, statusText, timeFmt } from '../presentation'
 import {
-  getRecentlyUpdatedProjects,
-  textMatches,
-  statusText,
-  timeFmt,
-} from '../presentation'
-import {
-  db,
   type ProjectStatus,
   type Project,
   type Card,
@@ -15,7 +9,6 @@ import {
 import { Empty, ProjectTile } from '../ui'
 import { type Page } from '../navigation'
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
 
 interface DashboardProps {
   dashQuery: string
@@ -27,6 +20,8 @@ interface DashboardProps {
   projects: Project[]
   searchShortcutEnabled: boolean
   cards: Card[]
+  activities: Activity[]
+  recentProjects?: Project[]
   setProjectForm: Dispatch<SetStateAction<Project | null | undefined>>
 }
 
@@ -40,31 +35,12 @@ export function Dashboard({
   projects,
   searchShortcutEnabled,
   cards,
+  activities,
+  recentProjects,
   setProjectForm,
 }: DashboardProps) {
   const searchInput = useRef<HTMLInputElement>(null)
   const usesCommand = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
-  const activitySummary = useLiveQuery(async () => {
-    const latestActivity = new Map<string, number>()
-    const activities: Activity[] = []
-    await db.activity
-      .orderBy('createdAt')
-      .reverse()
-      .each((activity) => {
-        if (activities.length < 8) activities.push(activity)
-        if (!latestActivity.has(activity.projectId)) {
-          latestActivity.set(activity.projectId, activity.createdAt)
-        }
-      })
-    return { activities, latestActivity }
-  }, [])
-  const activities = activitySummary?.activities ?? []
-  const recentProjects = getRecentlyUpdatedProjects(
-    projects,
-    cards,
-    activitySummary?.latestActivity,
-  )
-
   useEffect(() => {
     function handleSearchShortcut(event: KeyboardEvent) {
       if (
@@ -166,12 +142,12 @@ export function Dashboard({
       <section
         className="panel recent-projects"
         aria-labelledby="recent-projects-heading"
-        aria-busy={!activitySummary}
+        aria-busy={!recentProjects}
       >
         <div className="section-title">
           <h2 id="recent-projects-heading">آخرین پروژه‌های به‌روزشده</h2>
         </div>
-        {!activitySummary ? (
+        {!recentProjects ? (
           <p className="muted">در حال بارگذاری پروژه‌های اخیر…</p>
         ) : recentProjects.length ? (
           <ul className="recent-project-list">

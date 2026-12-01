@@ -15,12 +15,14 @@ import { Trash2 } from 'lucide-react'
 export function ProjectModal({
   initial,
   projectTypes,
+  focusTitle = false,
   onClose,
   onSaved,
   onDelete,
 }: {
   initial: Project | null
   projectTypes: ProjectCategory[]
+  focusTitle?: boolean
   onClose: () => void
   onSaved: (p: Project) => void
   onDelete: (p: Project) => void
@@ -61,6 +63,7 @@ export function ProjectModal({
           عنوان پروژه
           <input
             value={title}
+            autoFocus={focusTitle}
             required
             maxLength={120}
             onChange={(e) => setTitle(e.target.value)}
