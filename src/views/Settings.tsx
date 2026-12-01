@@ -55,12 +55,12 @@ export function Settings({
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const settingsOpen = useRef(false)
   const [updateStatus, setUpdateStatus] = useState(
-    () => sessionStorage.getItem('izad-update-status') ?? '',
+    () => sessionStorage.getItem('atlas-update-status') ?? '',
   )
 
   useEffect(() => {
     settingsOpen.current = true
-    sessionStorage.removeItem('izad-update-status')
+    sessionStorage.removeItem('atlas-update-status')
     return () => {
       settingsOpen.current = false
     }
@@ -82,7 +82,7 @@ export function Settings({
 
     if (app.status === 'fulfilled' && app.value === 'updated') {
       sessionStorage.setItem(
-        'izad-update-status',
+        'atlas-update-status',
         `نسخهٔ جدید بارگذاری شد. ${dataStatus}`,
       )
       window.location.reload()
@@ -350,11 +350,11 @@ export function Settings({
         </section>
         <section className="panel">
           <div className="section-title">
-            <h2>درباره IZAD</h2>
+            <h2>درباره اطلس</h2>
           </div>
           <div className="atlas-version-info">
             <span>نسخه نصب‌شده / در حال اجرا</span>
-            <strong dir="ltr">IZAD v{__ATLAS_VERSION__}</strong>
+            <strong dir="ltr">{__ATLAS_VERSION__}</strong>
             <button
               className="soft-button atlas-update-button"
               type="button"

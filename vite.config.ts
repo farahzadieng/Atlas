@@ -5,7 +5,7 @@ import packageJson from './package.json'
 
 export default defineConfig({
   define: {
-    __ATLAS_VERSION__: JSON.stringify(packageJson.version.replace(/\.0$/, '')),
+    __ATLAS_VERSION__: JSON.stringify(packageJson.version),
   },
   plugins: [
     react(),

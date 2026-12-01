@@ -42,7 +42,7 @@ import { initialEntry, type NavigationEntry, type Page } from './navigation'
 
 function App() {
   const [entry, setEntry] = useState<NavigationEntry>(
-    () => window.history.state?.izad ?? initialEntry,
+    () => window.history.state?.atlas ?? initialEntry,
   )
   const { page, selected } = entry
   const entryRef = useRef(entry)
@@ -107,11 +107,11 @@ function App() {
 
   useEffect(() => {
     window.history.replaceState(
-      { ...window.history.state, izad: entryRef.current },
+      { ...window.history.state, atlas: entryRef.current },
       '',
     )
     function onPopState(event: PopStateEvent) {
-      const next: NavigationEntry | undefined = event.state?.izad
+      const next: NavigationEntry | undefined = event.state?.atlas
       if (next) {
         setProjectForm(undefined)
         setCardForm(undefined)
@@ -152,7 +152,7 @@ function App() {
       openEntry(current, motion)
       return
     }
-    window.history.pushState({ ...window.history.state, izad: next }, '')
+    window.history.pushState({ ...window.history.state, atlas: next }, '')
     openEntry(next, motion)
   }
 
@@ -288,7 +288,7 @@ function App() {
           />
           <div>
             <strong>
-              IZAD<span className="brand-dot">.</span>
+              اطلس<span className="brand-dot">.</span>
             </strong>
             <small>دفتر پروژه‌های شخصی</small>
           </div>
@@ -321,7 +321,7 @@ function App() {
             <small>همگام‌سازی با Dexie Cloud</small>
           </div>
           <small dir="ltr" className="atlas-release-label">
-            IZAD v{__ATLAS_VERSION__}
+            {__ATLAS_VERSION__}
           </small>
         </div>
       </aside>
@@ -341,7 +341,7 @@ function App() {
             >
               <Menu size={22} />
             </button>
-            <span>IZAD</span>
+            <span>Atlas</span>
             <span className="divider-slash">/</span>
             <b>
               {page === 'project'

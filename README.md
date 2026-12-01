@@ -178,6 +178,8 @@ Use `npm run format` to format the application components and test files. See [A
 
 The build output is the `dist/` directory. You should see the app HTML, JavaScript, CSS, generated PWA manifest, service worker, font, and icon assets in the build output. The deploy command and asset-directory configuration depend on your hosting provider.
 
+For other Node projects that publish static sites to ArvanCloud, copy the [reusable deployment workflow](.github/templates/deploy.yml) into the project’s `.github/workflows/` directory.
+
 **Important:** Neither `atlas.config.json` nor a configuration-generation build script is required. The normal build command is `npm run build`.
 
 ## 10. Publish on Cloudflare

@@ -92,7 +92,7 @@ export function Dashboard({
         <div>
           <span className="eyebrow">PERSONAL WORKSPACE</span>
           <h1>
-            خوش آمدی به IZAD <span className="wave">✦</span>
+            خوش آمدی به اطلس <span className="wave">✦</span>
           </h1>
           <p>همه چیزهایی که باید به خاطر بسپاری، در یک فضای آرام و منظم.</p>
         </div>

@@ -69,15 +69,15 @@ function Bootstrap() {
   if (status === 'ready' && Auth) return <Auth />
   return <main className="atlas-auth-screen" dir="rtl"><section className="atlas-auth-panel">
     <img className="atlas-auth-logo" src="/icon-192.png" width={50} height={50} alt="" />
-    {status === 'loading' ? <><h1>IZAD</h1><p role="status">در حال بارگذاری تنظیمات دستگاه…</p></> :
+    {status === 'loading' ? <><h1>اطلس</h1><p role="status">در حال بارگذاری تنظیمات دستگاه…</p></> :
       status === 'storage-error' ? <><h1>خطای ذخیره‌سازی</h1><p>خواندن تنظیمات ذخیره‌شده روی این دستگاه ناموفق بود. دسترسی مرورگر به IndexedDB را بررسی کن.</p></> :
       status === 'module-error' ? <><h1>خطای بارگذاری برنامه</h1><p>بخشی از برنامه بارگذاری نشد. اتصال اینترنت را بررسی کن و دوباره تلاش کن. اگر خطا ادامه دارد، فایل‌های برنامه را دوباره دریافت کن؛ این کار داده‌های ذخیره‌شده را پاک نمی‌کند.</p><button className="primary" type="button" onClick={() => window.location.reload()}>تلاش دوباره</button><button className="soft-button" type="button" disabled={busy} onClick={() => void refreshAppFiles()}>{busy ? 'در حال بازنشانی…' : 'دریافت دوباره فایل‌های برنامه'}</button></> :
-      <><h1>راه‌اندازی IZAD</h1><p>یک بار ایمیل و آدرس دیتابیس شخصی Dexie Cloud را وارد کن. اطلاعات فقط روی همین دستگاه ذخیره می‌شوند.</p>
+      <><h1>راه‌اندازی اطلس</h1><p>یک بار ایمیل و آدرس دیتابیس شخصی Dexie Cloud را وارد کن. اطلاعات فقط روی همین دستگاه ذخیره می‌شوند.</p>
         <form onSubmit={e => void submit(e)} className="atlas-setup-form">
           <label>ایمیل حساب<input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" dir="ltr"/></label>
           <label>آدرس Dexie Cloud<input type="url" required value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://example.dexie.cloud" dir="ltr"/></label>
           <button className="primary" type="submit" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیره و ادامه به ورود'}</button>
-        </form><small>برای استفاده، ابتدا دیتابیس خودت را در Dexie Cloud بساز و دامنه IZAD را در Whitelist آن ثبت کن.</small></>}
+        </form><small>برای استفاده، ابتدا دیتابیس خودت را در Dexie Cloud بساز و دامنه اطلس را در Whitelist آن ثبت کن.</small></>}
     {error && <p role="alert" className="atlas-auth-error">{error}</p>}
   </section></main>
 }
