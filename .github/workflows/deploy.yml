@@ -1,0 +1,65 @@
+
+name: Deploy to ArvanCloud
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arvan-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build project
+        run: npm run build
+
+      - name: Verify build
+        run: test -s dist/index.html
+
+      - name: Deploy to ArvanCloud
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ARVAN_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ARVAN_SECRET_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ARVAN_ENDPOINT: ${{ secrets.ARVAN_ENDPOINT }}
+          ARVAN_BUCKET: ${{ secrets.ARVAN_BUCKET }}
+
+        run: |
+          aws --version
+
+          aws configure set default.s3.addressing_style path
+
+          aws s3 sync ./dist/ "s3://${ARVAN_BUCKET}/" \
+            --exclude "index.html" \
+            --endpoint-url "$ARVAN_ENDPOINT"
+
+          aws s3 cp ./dist/index.html "s3://${ARVAN_BUCKET}/index.html" \
+            --content-type "text/html" \
+            --cache-control "no-cache, max-age=0, must-revalidate" \
+            --endpoint-url "$ARVAN_ENDPOINT"
+
