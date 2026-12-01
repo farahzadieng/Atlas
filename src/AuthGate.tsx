@@ -60,8 +60,8 @@ function CloudAuthGate() {
   if (authorized) return <App />
   return <main className="atlas-auth-screen" dir="rtl">
     <section className="atlas-auth-panel">
-      <div className="atlas-auth-logo">A</div>
-      <h1>ورود به اطلس</h1>
+      <img className="atlas-auth-logo" src="/icon-192.png" width={50} height={50} alt="" />
+      <h1>ورود به IZAD</h1>
       <p>فضای کاری شخصی شما، با کد یک‌بارمصرف ایمیلی</p>
       <div className="atlas-auth-email" dir="ltr">{allowedEmail}</div>
       {!databaseReady || user === undefined ?

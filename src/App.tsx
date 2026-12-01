@@ -1,4 +1,10 @@
-import { useState, useRef, useEffect } from 'react'
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   LayoutDashboard,
@@ -9,8 +15,6 @@ import {
   Settings2,
   X,
   Menu,
-  Moon,
-  Sun,
   Check,
 } from 'lucide-react'
 import {
@@ -34,12 +38,16 @@ import { Planner } from './views/Planner'
 import { Prompts } from './views/Prompts'
 import { Settings } from './views/Settings'
 
-import type { Page } from './navigation'
+import { initialEntry, type NavigationEntry, type Page } from './navigation'
 
 function App() {
-  const [page, setPage] = useState<Page>('dashboard'),
-    [selected, setSelected] = useState<string>(''),
-    [drawer, setDrawer] = useState(false),
+  const [entry, setEntry] = useState<NavigationEntry>(
+    () => window.history.state?.izad ?? initialEntry,
+  )
+  const { page, selected } = entry
+  const entryRef = useRef(entry)
+  const [direction, setDirection] = useState<'forward' | 'back'>()
+  const [drawer, setDrawer] = useState(false),
     [theme, setTheme] = useState<'light' | 'dark' | 'system'>(() => {
       const saved = localStorage.getItem('atlas-theme-mode')
       return saved === 'light' || saved === 'dark' ? saved : 'system'
@@ -53,23 +61,19 @@ function App() {
     ),
     [cardForm, setCardForm] = useState<Card | null | undefined>(undefined),
     [promptForm, setPromptForm] = useState<Prompt | null | undefined>(undefined)
-  const [focusedCardId, setFocusedCardId] = useState<string | null>(null)
+  const [focusedCardId, setFocusedCardId] = useState(entry.cardId)
   const [dashQuery, setDashQuery] = useState(''),
     [newCategory, setNewCategory] = useState(''),
     [query, setQuery] = useState(''),
     [filter, setFilter] = useState('all'),
     [promptTag, setPromptTag] = useState('all')
   const fileRef = useRef<HTMLInputElement>(null)
-  const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
+  const loadedProjects = useLiveQuery(() => db.projects.toArray(), [])
+  const projects = loadedProjects ?? []
   const projectTypes = useLiveQuery(() => db.projectTypes.toArray(), []) ?? []
   const cards = useLiveQuery(() => db.cards.toArray(), []) ?? []
   const prompts = useLiveQuery(() => db.prompts.toArray(), []) ?? []
   const inbox = useLiveQuery(() => db.inbox.toArray(), []) ?? []
-  const activities =
-    useLiveQuery(
-      () => db.activity.orderBy('createdAt').reverse().limit(60).toArray(),
-      [],
-    ) ?? []
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)')
     const onChange = (event: MediaQueryListEvent) =>
@@ -88,13 +92,76 @@ function App() {
     setNotice(s)
     window.setTimeout(() => setNotice(''), 3500)
   }
-  const go = (p: Page, id = '', cardId?: string) => {
-    setPage(p)
-    setSelected(id)
-    setFocusedCardId(p === 'project' ? cardId || null : null)
-    setDrawer(false)
-    setQuery('')
-    setFilter('all')
+  const openEntry = useCallback(
+    (next: NavigationEntry, motion: 'forward' | 'back') => {
+      entryRef.current = next
+      setEntry(next)
+      setDirection(motion)
+      setFocusedCardId(next.cardId)
+      setDrawer(false)
+      setQuery('')
+      setFilter('all')
+    },
+    [],
+  )
+
+  useEffect(() => {
+    window.history.replaceState(
+      { ...window.history.state, izad: entryRef.current },
+      '',
+    )
+    function onPopState(event: PopStateEvent) {
+      const next: NavigationEntry | undefined = event.state?.izad
+      if (next) {
+        setProjectForm(undefined)
+        setCardForm(undefined)
+        setPromptForm(undefined)
+        openEntry(
+          next,
+          next.index < entryRef.current.index ? 'back' : 'forward',
+        )
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [openEntry])
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [page, selected])
+
+  function go(
+    p: Page,
+    id = '',
+    cardId?: string,
+    motion: 'forward' | 'back' = 'forward',
+  ) {
+    const current = entryRef.current
+    const next: NavigationEntry = {
+      page: p,
+      selected: id,
+      cardId: p === 'project' ? (cardId ?? null) : null,
+      index: current.index + 1,
+      previousPage: current.page,
+    }
+    if (
+      p === current.page &&
+      id === current.selected &&
+      next.cardId === current.cardId
+    ) {
+      openEntry(current, motion)
+      return
+    }
+    window.history.pushState({ ...window.history.state, izad: next }, '')
+    openEntry(next, motion)
+  }
+
+  function backToProjects() {
+    if (entryRef.current.previousPage === 'projects') {
+      window.history.back()
+    } else {
+      go('projects', '', undefined, 'back')
+    }
   }
   const activeProjects = projects.filter((p) => !p.archivedAt)
   const project = projects.find((p) => p.id === selected)
@@ -150,7 +217,7 @@ function App() {
       await db.projects.delete(p.id)
     })
     toast('پروژه حذف شد.')
-    go('projects')
+    backToProjects()
   }
   async function removeCard(c: Card) {
     if (!window.confirm('این کارت حذف شود؟')) return
@@ -214,16 +281,14 @@ function App() {
         <div className="brand">
           <img
             className="brand-icon"
-            src={
-              resolvedTheme === 'dark' ? '/icon-dark-192.png' : '/icon-192.png'
-            }
-            alt="آیکون Atlas"
+            src="/icon-192.png"
+            alt=""
             width={42}
             height={42}
           />
           <div>
             <strong>
-              اطلس<span className="brand-dot">.</span>
+              IZAD<span className="brand-dot">.</span>
             </strong>
             <small>دفتر پروژه‌های شخصی</small>
           </div>
@@ -252,11 +317,11 @@ function App() {
         </nav>
         <div className="sidebar-foot">
           <div className="offline-label">
-            <span className="online-dot" /> فقط ذخیره محلی{' '}
-            <small>Cloud Sync هنوز فعال نشده</small>
+            <span className="online-dot" /> ذخیره روی دستگاه
+            <small>همگام‌سازی با Dexie Cloud</small>
           </div>
           <small dir="ltr" className="atlas-release-label">
-            Atlas v{__ATLAS_VERSION__} · thera
+            IZAD v{__ATLAS_VERSION__}
           </small>
         </div>
       </aside>
@@ -276,7 +341,7 @@ function App() {
             >
               <Menu size={22} />
             </button>
-            <span>Atlas</span>
+            <span>IZAD</span>
             <span className="divider-slash">/</span>
             <b>
               {page === 'project'
@@ -288,22 +353,13 @@ function App() {
             <span className="local-status">
               <span className="online-dot" /> محلی
             </span>
-            <button
-              className="icon-button"
-              aria-label="تغییر تم"
-              onClick={() =>
-                setTheme(resolvedTheme === 'light' ? 'dark' : 'light')
-              }
-            >
-              {resolvedTheme === 'light' ? (
-                <Moon size={19} />
-              ) : (
-                <Sun size={19} />
-              )}
-            </button>
           </div>
         </header>
-        <div className="content">
+        <div
+          key={`${page}:${selected}`}
+          className="content"
+          data-motion={direction}
+        >
           {page === 'dashboard' && (
             <Dashboard
               dashQuery={dashQuery}
@@ -313,7 +369,12 @@ function App() {
               setFilter={setFilter}
               mainTasks={mainTasks}
               projects={projects}
-              activities={activities}
+              searchShortcutEnabled={
+                !drawer &&
+                projectForm === undefined &&
+                cardForm === undefined &&
+                promptForm === undefined
+              }
               cards={cards}
               setProjectForm={setProjectForm}
             />
@@ -332,7 +393,7 @@ function App() {
           )}
           {page === 'project' && project && (
             <ProjectNotebook
-              go={go}
+              onBack={backToProjects}
               project={project}
               setProjectForm={setProjectForm}
               exportProject={exportProject}
@@ -350,6 +411,18 @@ function App() {
               removeCard={removeCard}
               toggleChecklist={toggleChecklist}
             />
+          )}
+          {page === 'project' && loadedProjects && !project && (
+            <section className="panel">
+              <h1>پروژه پیدا نشد</h1>
+              <button
+                className="soft-button"
+                type="button"
+                onClick={backToProjects}
+              >
+                بازگشت به پروژه‌ها
+              </button>
+            </section>
           )}
           {page === 'planner' && (
             <Planner

@@ -37,7 +37,7 @@ jobs:
         run: npm run build
 
       - name: Verify build
-        run: test -s dist/index.html
+        run: test -s dist/index.html && test -s dist/sw.js
 
       - name: Deploy to ArvanCloud
         env:
@@ -56,6 +56,7 @@ jobs:
 
           aws s3 sync ./dist/ "s3://${ARVAN_BUCKET}/" \
             --exclude "index.html" \
+            --exclude "sw.js" \
             --endpoint-url "$ARVAN_ENDPOINT"
 
           aws s3 cp ./dist/index.html "s3://${ARVAN_BUCKET}/index.html" \
@@ -63,3 +64,7 @@ jobs:
             --cache-control "no-cache, max-age=0, must-revalidate" \
             --endpoint-url "$ARVAN_ENDPOINT"
 
+          aws s3 cp ./dist/sw.js "s3://${ARVAN_BUCKET}/sw.js" \
+            --content-type "application/javascript" \
+            --cache-control "no-cache, max-age=0, must-revalidate" \
+            --endpoint-url "$ARVAN_ENDPOINT"

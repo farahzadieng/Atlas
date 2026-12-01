@@ -3,11 +3,10 @@ import { statusText, typeText } from '../presentation'
 import { Empty } from '../ui'
 import { KnowledgeCard } from './KnowledgeCard'
 import { type Project, type Card } from '../db'
-import { type Page } from '../navigation'
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
 
 interface ProjectNotebookProps {
-  go: (p: Page, id?: string) => void
+  onBack: () => void
   project: Project
   setProjectForm: Dispatch<SetStateAction<Project | null | undefined>>
   exportProject: (p: Project) => void
@@ -27,7 +26,7 @@ interface ProjectNotebookProps {
 }
 
 export function ProjectNotebook({
-  go,
+  onBack,
   project,
   setProjectForm,
   exportProject,
@@ -57,7 +56,7 @@ export function ProjectNotebook({
   }, [focusedCardId, focusedCardVisible])
   return (
     <>
-      <button className="back-link" onClick={() => go('projects')}>
+      <button className="back-link" onClick={onBack}>
         <ArrowLeft size={16} style={{ transform: 'rotate(180deg)' }} /> بازگشت
         به پروژه‌ها
       </button>

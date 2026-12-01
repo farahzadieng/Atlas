@@ -1,5 +1,6 @@
 import {
   type ProjectStatus,
+  type Project,
   type CardType,
   type TaskStatus,
   type Card,
@@ -83,4 +84,36 @@ export function matchesCardFilter(
   if (filter === 'unfinished')
     return card.type === 'task' && card.taskStatus !== 'done'
   return card.type === filter
+}
+
+export function getRecentlyUpdatedProjects(
+  projects: Project[],
+  cards: Card[],
+  latestActivity?: ReadonlyMap<string, number>,
+) {
+  const updatedAt = new Map(latestActivity)
+  for (const card of cards) {
+    updatedAt.set(
+      card.projectId,
+      Math.max(
+        updatedAt.get(card.projectId) ?? 0,
+        card.updatedAt || card.createdAt || 0,
+      ),
+    )
+  }
+
+  return projects
+    .map((project) => ({
+      project,
+      updatedAt: Math.max(
+        project.updatedAt || project.createdAt || 0,
+        updatedAt.get(project.id) ?? 0,
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        b.updatedAt - a.updatedAt || a.project.id.localeCompare(b.project.id),
+    )
+    .slice(0, 3)
+    .map(({ project }) => project)
 }

@@ -1,6 +1,12 @@
 import { Search, FolderKanban, ArrowLeft, History } from 'lucide-react'
-import { textMatches, statusText, timeFmt } from '../presentation'
 import {
+  getRecentlyUpdatedProjects,
+  textMatches,
+  statusText,
+  timeFmt,
+} from '../presentation'
+import {
+  db,
   type ProjectStatus,
   type Project,
   type Card,
@@ -8,7 +14,8 @@ import {
 } from '../db'
 import { Empty, ProjectTile } from '../ui'
 import { type Page } from '../navigation'
-import { type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 
 interface DashboardProps {
   dashQuery: string
@@ -18,7 +25,7 @@ interface DashboardProps {
   setFilter: Dispatch<SetStateAction<string>>
   mainTasks: Card[]
   projects: Project[]
-  activities: Activity[]
+  searchShortcutEnabled: boolean
   cards: Card[]
   setProjectForm: Dispatch<SetStateAction<Project | null | undefined>>
 }
@@ -31,17 +38,61 @@ export function Dashboard({
   setFilter,
   mainTasks,
   projects,
-  activities,
+  searchShortcutEnabled,
   cards,
   setProjectForm,
 }: DashboardProps) {
+  const searchInput = useRef<HTMLInputElement>(null)
+  const usesCommand = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
+  const activitySummary = useLiveQuery(async () => {
+    const latestActivity = new Map<string, number>()
+    const activities: Activity[] = []
+    await db.activity
+      .orderBy('createdAt')
+      .reverse()
+      .each((activity) => {
+        if (activities.length < 8) activities.push(activity)
+        if (!latestActivity.has(activity.projectId)) {
+          latestActivity.set(activity.projectId, activity.createdAt)
+        }
+      })
+    return { activities, latestActivity }
+  }, [])
+  const activities = activitySummary?.activities ?? []
+  const recentProjects = getRecentlyUpdatedProjects(
+    projects,
+    cards,
+    activitySummary?.latestActivity,
+  )
+
+  useEffect(() => {
+    function handleSearchShortcut(event: KeyboardEvent) {
+      if (
+        !searchShortcutEnabled ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) ||
+        (event.code !== 'KeyK' && event.key.toLowerCase() !== 'k')
+      ) {
+        return
+      }
+      event.preventDefault()
+      searchInput.current?.focus()
+    }
+
+    window.addEventListener('keydown', handleSearchShortcut)
+    return () => window.removeEventListener('keydown', handleSearchShortcut)
+  }, [searchShortcutEnabled])
+
   return (
     <>
       <div className="page-heading">
         <div>
           <span className="eyebrow">PERSONAL WORKSPACE</span>
           <h1>
-            خوش آمدی به اطلس <span className="wave">✦</span>
+            خوش آمدی به IZAD <span className="wave">✦</span>
           </h1>
           <p>همه چیزهایی که باید به خاطر بسپاری، در یک فضای آرام و منظم.</p>
         </div>
@@ -49,11 +100,21 @@ export function Dashboard({
           <div className="searchbox">
             <Search size={18} />
             <input
+              ref={searchInput}
               aria-label="جست‌وجوی زنده پروژه‌ها"
               placeholder="جست‌وجوی پروژه‌ها..."
               value={dashQuery}
               onChange={(e) => setDashQuery(e.target.value)}
             />
+            <button
+              className="search-shortcut"
+              type="button"
+              aria-label="فعال‌کردن جست‌وجوی پروژه‌ها"
+              aria-keyshortcuts="Meta+K Control+K"
+              onClick={() => searchInput.current?.focus()}
+            >
+              <kbd dir="ltr">{usesCommand ? '⌘ K' : 'Ctrl K'}</kbd>
+            </button>
           </div>
           {dashQuery.trim() && (
             <div className="dash-suggestions">
@@ -102,6 +163,32 @@ export function Dashboard({
           ),
         )}
       </div>
+      <section
+        className="panel recent-projects"
+        aria-labelledby="recent-projects-heading"
+        aria-busy={!activitySummary}
+      >
+        <div className="section-title">
+          <h2 id="recent-projects-heading">آخرین پروژه‌های به‌روزشده</h2>
+        </div>
+        {!activitySummary ? (
+          <p className="muted">در حال بارگذاری پروژه‌های اخیر…</p>
+        ) : recentProjects.length ? (
+          <ul className="recent-project-list">
+            {recentProjects.map((p) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => go('project', p.id)}>
+                  <FolderKanban size={18} aria-hidden="true" />
+                  <span>{p.title}</span>
+                  <ArrowLeft size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">هنوز پروژه‌ای ثبت نشده است.</p>
+        )}
+      </section>
       <div className="dash-grid">
         <section className="panel">
           <div className="section-title">

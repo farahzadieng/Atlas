@@ -21,43 +21,11 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="apple-mobile-web-app-title" content="Atlas" />
-    <link
-      id="atlas-manifest"
-      rel="manifest"
-      href="/manifest-light.webmanifest"
-    />
-    <link
-      id="atlas-touch-icon"
-      rel="apple-touch-icon"
-      sizes="180x180"
-      href="/apple-touch-icon.png"
-    />
-    <link
-      id="atlas-favicon"
-      rel="icon"
-      type="image/png"
-      sizes="64x64"
-      href="/favicon-64.png"
-    />
-    <script>
-      const colorScheme = window.matchMedia('(prefers-color-scheme: dark)')
-      const themeAssets = () => {
-        const dark = colorScheme.matches
-        document.getElementById('atlas-manifest').href = dark
-          ? '/manifest-dark.webmanifest'
-          : '/manifest-light.webmanifest'
-        document.getElementById('atlas-touch-icon').href = dark
-          ? '/apple-touch-icon-dark.png'
-          : '/apple-touch-icon.png'
-        document.getElementById('atlas-favicon').href = dark
-          ? '/favicon-dark-64.png'
-          : '/favicon-64.png'
-      }
-      themeAssets()
-      colorScheme.addEventListener('change', themeAssets)
-    </script>
-    <title>Atlas | مدیر دانش شخصی</title>
+    <meta name="apple-mobile-web-app-title" content="IZAD" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
+    <title>IZAD | مدیر دانش شخصی</title>
   </head>
   <body>
     <div id="root"></div>

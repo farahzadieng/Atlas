@@ -8,19 +8,19 @@ import {
 import {
   Plus,
   Trash2,
-  Sun,
-  Moon,
-  Settings2,
+  RefreshCw,
   Download,
   Upload,
-  Archive,
   Edit3,
   Check,
   X,
 } from 'lucide-react'
 import { allowedEmail, cloudUrl } from '../atlasConfig'
 import { saveSettings } from '../deviceSettings'
+import { checkForAppUpdate, withTimeout } from '../appUpdate'
 import {
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -52,6 +52,53 @@ export function Settings({
 }: SettingsProps) {
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
   const [editedTitle, setEditedTitle] = useState('')
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const settingsOpen = useRef(false)
+  const [updateStatus, setUpdateStatus] = useState(
+    () => sessionStorage.getItem('izad-update-status') ?? '',
+  )
+
+  useEffect(() => {
+    settingsOpen.current = true
+    sessionStorage.removeItem('izad-update-status')
+    return () => {
+      settingsOpen.current = false
+    }
+  }, [])
+
+  async function checkForUpdates() {
+    setCheckingUpdate(true)
+    setUpdateStatus('در حال بررسی نسخه و همگام‌سازی داده‌ها…')
+    const [app, data] = await Promise.allSettled([
+      checkForAppUpdate(),
+      withTimeout(db.cloud.sync({ wait: true, purpose: 'pull' })),
+    ])
+    if (!settingsOpen.current) return
+
+    const dataStatus =
+      data.status === 'fulfilled'
+        ? 'داده‌ها با Dexie Cloud همگام شدند.'
+        : 'همگام‌سازی داده‌ها انجام نشد. اتصال اینترنت را بررسی کن و دوباره تلاش کن.'
+
+    if (app.status === 'fulfilled' && app.value === 'updated') {
+      sessionStorage.setItem(
+        'izad-update-status',
+        `نسخهٔ جدید بارگذاری شد. ${dataStatus}`,
+      )
+      window.location.reload()
+      return
+    }
+
+    const appStatus =
+      app.status === 'rejected'
+        ? 'بررسی نسخه انجام نشد. دوباره تلاش کن.'
+        : app.value === 'unavailable'
+          ? 'بررسی نسخه در این محیط در دسترس نیست.'
+          : 'برنامه به‌روز است.'
+    setUpdateStatus(`${appStatus} ${dataStatus}`)
+    setCheckingUpdate(false)
+  }
+
   async function saveCategory(id: string) {
     const title = editedTitle.trim()
     if (!title) return
@@ -204,21 +251,24 @@ export function Settings({
           <div className="segmented">
             <button
               className={theme === 'light' ? 'chosen' : ''}
+              aria-pressed={theme === 'light'}
               onClick={() => setTheme('light')}
             >
-              <Sun size={18} /> روشن
+              روشن
             </button>
             <button
               className={theme === 'dark' ? 'chosen' : ''}
+              aria-pressed={theme === 'dark'}
               onClick={() => setTheme('dark')}
             >
-              <Moon size={18} /> تاریک
+              تاریک
             </button>
             <button
               className={theme === 'system' ? 'chosen' : ''}
+              aria-pressed={theme === 'system'}
               onClick={() => setTheme('system')}
             >
-              <Settings2 size={18} /> خودکار (سیستم)
+              خودکار (سیستم)
             </button>
           </div>
         </section>
@@ -254,12 +304,9 @@ export function Settings({
             <h2>وضعیت Sync</h2>
           </div>
           <p>
-            نسخه فعلی Local-First است. اطلاعات تا زمان فعال‌سازی Dexie Cloud فقط
-            روی دستگاه نگهداری می‌شوند.
+            تغییرات ابتدا روی این دستگاه ذخیره می‌شوند و در صورت اتصال با Dexie
+            Cloud همگام می‌شوند.
           </p>
-          <span className="callout">
-            <Archive size={17} /> تا پیش از فعال شدن Sync، حتماً فایل بکاپ بگیر.
-          </span>
         </section>
         <section className="panel">
           <div className="section-title">
@@ -303,20 +350,21 @@ export function Settings({
         </section>
         <section className="panel">
           <div className="section-title">
-            <h2>درباره اطلس</h2>
+            <h2>درباره IZAD</h2>
           </div>
           <div className="atlas-version-info">
             <span>نسخه نصب‌شده / در حال اجرا</span>
-            <strong dir="ltr">v{__ATLAS_VERSION__} · tetha</strong>
-            <span>
-              این عدد نسخه‌ای است که اکنون بارگذاری شده، نه لزوماً آخرین نسخه
-              منتشرشده در GitHub.
-            </span>
-            <span>
-              برای دریافت نسخه جدید، پس از انتشار دوباره برنامه را باز کن یا
-              صفحه را Reload کن. اگر نسخه تغییر نکرد، یک‌بار برنامه را ببند و
-              دوباره اجرا کن.
-            </span>
+            <strong dir="ltr">IZAD v{__ATLAS_VERSION__}</strong>
+            <button
+              className="soft-button atlas-update-button"
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void checkForUpdates()}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {checkingUpdate ? 'در حال بررسی…' : 'بررسی به‌روزرسانی'}
+            </button>
+            <span role="status">{updateStatus}</span>
           </div>
         </section>
         <section className="panel">

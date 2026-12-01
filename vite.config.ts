@@ -4,7 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 import packageJson from './package.json'
 
 export default defineConfig({
-  define: { __ATLAS_VERSION__: JSON.stringify(packageJson.version) },
+  define: {
+    __ATLAS_VERSION__: JSON.stringify(packageJson.version.replace(/\.0$/, '')),
+  },
   plugins: [
     react(),
     VitePWA({
@@ -15,13 +17,7 @@ export default defineConfig({
         'icon-192.png',
         'icon-512.png',
         'icon-maskable-512.png',
-        'icon-dark-192.png',
-        'icon-dark-512.png',
-        'icon-dark-maskable-512.png',
-        'apple-touch-icon-dark.png',
-        'favicon-dark-64.png',
-        'manifest-light.webmanifest',
-        'manifest-dark.webmanifest',
+        'manifest.webmanifest',
         'fonts/AradVF.woff2',
       ],
       manifest: false,
