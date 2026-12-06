@@ -32,6 +32,13 @@ export async function requestCloudSync(purpose: 'push' | 'pull') {
 
 export function cloudConnectionError(error: unknown) {
   const message = error instanceof Error ? error.message : ''
+  if (message === 'User cancelled') return 'ورود دوباره لغو شد.'
+  if (message === 'Atlas renewal requires the same account') {
+    return 'برای بازیابی نشست، از همان ایمیل ثبت‌شده در اطلس استفاده کن.'
+  }
+  if (/refresh token (?:missing|has expired)|\b401\b/i.test(message)) {
+    return 'نشست Dexie Cloud نیاز به تأیید دوباره دارد. «ورود دوباره با کد ایمیلی» را بزن.'
+  }
   const license =
     db.cloud.syncState.value.license ??
     db.cloud.currentUser.value.license?.status
@@ -42,9 +49,6 @@ export function cloudConnectionError(error: unknown) {
     return 'مجوز Dexie Cloud غیرفعال است. وضعیت حساب را در Dexie Cloud Manager بررسی کن.'
   }
   if (!navigator.onLine) return 'دستگاه آفلاین است. اتصال اینترنت را بررسی کن.'
-  if (/refresh token (?:missing|has expired)|\b401\b/i.test(message)) {
-    return 'اعتبار نشست Dexie Cloud تأیید نشد. حساب به ورود دوباره نیاز دارد.'
-  }
   if (/\b403\b/.test(message)) {
     return 'Dexie Cloud درخواست را رد کرد (۴۰۳). مجوز حساب را بررسی کن.'
   }

@@ -13,12 +13,14 @@ import {
   Upload,
   Edit3,
   Check,
+  Mail,
   X,
 } from 'lucide-react'
 import { allowedEmail, cloudUrl } from '../atlasConfig'
 import { saveSettings } from '../deviceSettings'
 import { checkForAppUpdate } from '../appUpdate'
 import { cloudConnectionError, requestCloudSync } from '../cloudSync'
+import { renewCloudSession } from '../cloudSession'
 import {
   useEffect,
   useRef,
@@ -55,6 +57,7 @@ export function Settings({
   const [editedTitle, setEditedTitle] = useState('')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
+  const [renewingSession, setRenewingSession] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState('')
   const settingsOpen = useRef(false)
   const [updateStatus, setUpdateStatus] = useState(
@@ -83,6 +86,29 @@ export function Settings({
       setConnectionStatus(cloudConnectionError(error))
     } finally {
       setReconnecting(false)
+    }
+  }
+
+  async function signInAgain() {
+    if (reconnecting || renewingSession) return
+    setRenewingSession(true)
+    setConnectionStatus('در حال درخواست کد ورود برای ایمیل ثبت‌شده…')
+    let signedIn = false
+    try {
+      await renewCloudSession()
+      signedIn = true
+      setConnectionStatus('ورود دوباره انجام شد. در حال همگام‌سازی…')
+      await requestCloudSync('pull')
+      setConnectionStatus(
+        'ورود دوباره انجام شد و داده‌ها با Dexie Cloud همگام شدند.',
+      )
+    } catch (error) {
+      const message = cloudConnectionError(error)
+      setConnectionStatus(
+        signedIn ? `ورود دوباره انجام شد. ${message}` : message,
+      )
+    } finally {
+      setRenewingSession(false)
     }
   }
 
@@ -327,15 +353,26 @@ export function Settings({
             تغییرات ابتدا روی این دستگاه ذخیره می‌شوند و در صورت اتصال با Dexie
             Cloud همگام می‌شوند.
           </p>
-          <button
-            className="soft-button"
-            type="button"
-            onClick={() => void reconnectCloud()}
-            disabled={reconnecting}
-          >
-            <RefreshCw size={17} aria-hidden="true" />
-            {reconnecting ? 'در حال اتصال…' : 'اتصال دوباره به Dexie Cloud'}
-          </button>
+          <div className="action-row">
+            <button
+              className="soft-button"
+              type="button"
+              onClick={() => void reconnectCloud()}
+              disabled={reconnecting || renewingSession}
+            >
+              <RefreshCw size={17} aria-hidden="true" />
+              {reconnecting ? 'در حال اتصال…' : 'اتصال دوباره به Dexie Cloud'}
+            </button>
+            <button
+              className="soft-button"
+              type="button"
+              onClick={() => void signInAgain()}
+              disabled={reconnecting || renewingSession}
+            >
+              <Mail size={17} aria-hidden="true" />
+              ورود دوباره با کد ایمیلی
+            </button>
+          </div>
           <div className="cloud-connection-result" role="status">
             {connectionStatus}
           </div>
