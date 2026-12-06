@@ -49,6 +49,7 @@ import { ProjectNotebook } from './views/ProjectNotebook'
 import { Planner } from './views/Planner'
 import { Prompts } from './views/Prompts'
 import { Settings } from './views/Settings'
+import { CloudSyncStatus } from './views/CloudSyncStatus'
 
 import { initialEntry, type NavigationEntry, type Page } from './navigation'
 
@@ -545,9 +546,7 @@ function App() {
             </b>
           </div>
           <div className="head-actions">
-            <span className="local-status">
-              <span className="online-dot" /> محلی
-            </span>
+            <CloudSyncStatus />
           </div>
         </header>
         <div

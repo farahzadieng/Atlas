@@ -1,5 +1,4 @@
-import { db } from './db'
-import { withTimeout } from './appUpdate'
+import { requestCloudSync } from './cloudSync'
 
 export async function syncCardChanges(
   notify: (message: string, warning?: boolean) => void,
@@ -7,7 +6,7 @@ export async function syncCardChanges(
 ) {
   try {
     // The push promise waits for Dexie Cloud's pending mutations to clear.
-    await withTimeout(db.cloud.sync({ purpose: 'push', wait: true }))
+    await requestCloudSync('push')
   } catch {
     notify(
       `${localMessage} همگام‌سازی با Dexie Cloud هنوز تأیید نشده است.`,

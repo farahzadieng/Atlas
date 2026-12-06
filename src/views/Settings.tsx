@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import { allowedEmail, cloudUrl } from '../atlasConfig'
 import { saveSettings } from '../deviceSettings'
-import { checkForAppUpdate, withTimeout } from '../appUpdate'
+import { checkForAppUpdate } from '../appUpdate'
+import { requestCloudSync } from '../cloudSync'
 import {
   useEffect,
   useRef,
@@ -71,7 +72,7 @@ export function Settings({
     setUpdateStatus('در حال بررسی نسخه و همگام‌سازی داده‌ها…')
     const [app, data] = await Promise.allSettled([
       checkForAppUpdate(),
-      withTimeout(db.cloud.sync({ wait: true, purpose: 'pull' })),
+      requestCloudSync('pull'),
     ])
     if (!settingsOpen.current) return
 
