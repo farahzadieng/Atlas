@@ -21,6 +21,8 @@ const states = {
   syncing: { label: 'در حال همگام‌سازی', Icon: RefreshCw },
   unconfirmed: { label: 'همگام‌سازی تأیید نشد', Icon: CircleAlert },
   offline: { label: 'آفلاین', Icon: CloudOff },
+  expired: { label: 'مجوز دکسی منقضی شده', Icon: CircleAlert },
+  deactivated: { label: 'مجوز دکسی غیرفعال است', Icon: CircleAlert },
 }
 
 function readLastConfirmation(key: string) {
@@ -109,8 +111,11 @@ export function CloudSyncStatus() {
 
   const phase = syncState?.phase
   let status: keyof typeof states = 'syncing'
-  if (!online || phase === 'offline') status = 'offline'
+  if (!online) status = 'offline'
   else if (pending) status = 'syncing'
+  else if (syncState?.license === 'expired') status = 'expired'
+  else if (syncState?.license === 'deactivated') status = 'deactivated'
+  else if (phase === 'offline') status = 'offline'
   else if (lastFailure > lastConfirmed) status = 'unconfirmed'
   else if (phase === 'pushing' || phase === 'pulling') status = 'syncing'
   else if (phase === 'error' || persisted?.error) {

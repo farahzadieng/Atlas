@@ -29,3 +29,24 @@ export async function requestCloudSync(purpose: 'push' | 'pull') {
     updateRequests(requests.pending - 1)
   }
 }
+
+export function cloudConnectionError(error: unknown) {
+  const message = error instanceof Error ? error.message : ''
+  const license =
+    db.cloud.syncState.value.license ??
+    db.cloud.currentUser.value.license?.status
+  if (license === 'expired' || /license expired/i.test(message)) {
+    return 'مجوز Dexie Cloud منقضی شده است. وضعیت حساب را در Dexie Cloud Manager بررسی کن.'
+  }
+  if (license === 'deactivated') {
+    return 'مجوز Dexie Cloud غیرفعال است. وضعیت حساب را در Dexie Cloud Manager بررسی کن.'
+  }
+  if (!navigator.onLine) return 'دستگاه آفلاین است. اتصال اینترنت را بررسی کن.'
+  if (/refresh token (?:missing|has expired)|\b401\b/i.test(message)) {
+    return 'اعتبار نشست Dexie Cloud تأیید نشد. حساب به ورود دوباره نیاز دارد.'
+  }
+  if (/\b403\b/.test(message)) {
+    return 'Dexie Cloud درخواست را رد کرد (۴۰۳). مجوز حساب را بررسی کن.'
+  }
+  return 'اتصال به Dexie Cloud هنوز تأیید نشده است. دوباره تلاش کن.'
+}

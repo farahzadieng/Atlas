@@ -18,7 +18,7 @@ import {
 import { allowedEmail, cloudUrl } from '../atlasConfig'
 import { saveSettings } from '../deviceSettings'
 import { checkForAppUpdate } from '../appUpdate'
-import { requestCloudSync } from '../cloudSync'
+import { cloudConnectionError, requestCloudSync } from '../cloudSync'
 import {
   useEffect,
   useRef,
@@ -54,6 +54,8 @@ export function Settings({
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
   const [editedTitle, setEditedTitle] = useState('')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
+  const [connectionStatus, setConnectionStatus] = useState('')
   const settingsOpen = useRef(false)
   const [updateStatus, setUpdateStatus] = useState(
     () => sessionStorage.getItem('atlas-update-status') ?? '',
@@ -67,6 +69,23 @@ export function Settings({
     }
   }, [])
 
+  async function reconnectCloud() {
+    if (reconnecting) return
+    setReconnecting(true)
+    setConnectionStatus('در حال اتصال دوباره و همگام‌سازی داده‌ها…')
+    try {
+      // Dexie refreshes the existing session when needed before it syncs.
+      await requestCloudSync('pull')
+      setConnectionStatus(
+        'اتصال به Dexie Cloud برقرار شد و داده‌ها همگام شدند.',
+      )
+    } catch (error) {
+      setConnectionStatus(cloudConnectionError(error))
+    } finally {
+      setReconnecting(false)
+    }
+  }
+
   async function checkForUpdates() {
     setCheckingUpdate(true)
     setUpdateStatus('در حال بررسی نسخه و همگام‌سازی داده‌ها…')
@@ -79,7 +98,7 @@ export function Settings({
     const dataStatus =
       data.status === 'fulfilled'
         ? 'داده‌ها با Dexie Cloud همگام شدند.'
-        : 'همگام‌سازی داده‌ها انجام نشد. اتصال اینترنت را بررسی کن و دوباره تلاش کن.'
+        : cloudConnectionError(data.reason)
 
     if (app.status === 'fulfilled' && app.value === 'updated') {
       sessionStorage.setItem(
@@ -302,12 +321,24 @@ export function Settings({
         </section>
         <section className="panel">
           <div className="section-title">
-            <h2>وضعیت Sync</h2>
+            <h2>وضعیت همگام‌سازی</h2>
           </div>
           <p>
             تغییرات ابتدا روی این دستگاه ذخیره می‌شوند و در صورت اتصال با Dexie
             Cloud همگام می‌شوند.
           </p>
+          <button
+            className="soft-button"
+            type="button"
+            onClick={() => void reconnectCloud()}
+            disabled={reconnecting}
+          >
+            <RefreshCw size={17} aria-hidden="true" />
+            {reconnecting ? 'در حال اتصال…' : 'اتصال دوباره به Dexie Cloud'}
+          </button>
+          <div className="cloud-connection-result" role="status">
+            {connectionStatus}
+          </div>
         </section>
         <section className="panel">
           <div className="section-title">

@@ -321,7 +321,8 @@
 .cloud-sync-status[data-status="synced"] .cloud-sync-label svg { color: #14734f; }
 [data-theme=dark] .cloud-sync-status[data-status="synced"] .cloud-sync-label svg { color: #9ee5c1; }
 .cloud-sync-status[data-status="syncing"] .cloud-sync-label svg { color: var(--blue); }
-.cloud-sync-status[data-status="unconfirmed"] .cloud-sync-label svg { color: var(--danger); }
+.cloud-sync-status:is([data-status="unconfirmed"], [data-status="expired"], [data-status="deactivated"]) .cloud-sync-label svg { color: var(--danger); }
+.cloud-connection-result:not(:empty) { margin-top: 8px; }
 .topbar .head-crumb { min-inline-size: 0; }
 .topbar .head-crumb b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 560px) {
