@@ -48,9 +48,12 @@ export function CardModal({
     ),
     [newCheckItem, setNewCheckItem] = useState(''),
     [progress, setProgress] = useState(initial?.progress ?? 0)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!title.trim()) return
+    if (!title.trim() || saving) return
     const now = Date.now()
     const isTask = type === 'task'
     const c: Card = {
@@ -83,13 +86,29 @@ export function CardModal({
           ? initial?.completedAt || now
           : undefined,
     }
-    await db.cards.put(c)
-    await logActivity(
-      projectId,
-      initial ? 'update' : 'create',
-      `کارت «${c.title}» ${initial ? 'ویرایش' : 'ایجاد'} شد`,
-      c.id,
-    )
+    setSaving(true)
+    setSaveError('')
+    try {
+      await db.transaction('rw', db.cards, db.activity, async () => {
+        if (initial) {
+          if (!(await db.cards.update(initial.id, { ...c }))) {
+            throw new Error('Card no longer exists')
+          }
+        } else {
+          await db.cards.add(c)
+        }
+        await logActivity(
+          projectId,
+          initial ? 'update' : 'create',
+          `کارت «${c.title}» ${initial ? 'ویرایش' : 'ایجاد'} شد`,
+          c.id,
+        )
+      })
+    } catch {
+      setSaveError('ذخیرهٔ کارت انجام نشد.')
+      setSaving(false)
+      return
+    }
     onSaved()
   }
   return (
@@ -315,7 +334,8 @@ export function CardModal({
           <button type="button" className="soft-button" onClick={onClose}>
             انصراف
           </button>
-          <button type="submit" className="primary">
+          {saveError && <p role="alert">{saveError}</p>}
+          <button type="submit" className="primary" disabled={saving}>
             ذخیره کارت
           </button>
         </div>

@@ -18,6 +18,7 @@ import {
   X,
   Menu,
   Check,
+  CircleAlert,
   FolderPlus,
   History,
 } from 'lucide-react'
@@ -31,6 +32,7 @@ import {
   type Prompt,
   type Activity,
 } from './db'
+import { syncCardChanges } from './cardSync'
 import {
   getRecentlyUpdatedProjects,
   matchesCardFilter,
@@ -82,7 +84,8 @@ function App() {
     [systemDark, setSystemDark] = useState(
       () => window.matchMedia('(prefers-color-scheme: dark)').matches,
     ),
-    [notice, setNotice] = useState('')
+    [notice, setNotice] = useState<{ message: string; warning: boolean }>()
+  const noticeTimer = useRef<number | undefined>(undefined)
   const [projectForm, setProjectForm] = useState<Project | null | undefined>(
       undefined,
     ),
@@ -151,9 +154,11 @@ function App() {
     document.documentElement.dataset.theme = resolvedTheme
     localStorage.setItem('atlas-theme-mode', theme)
   }, [theme, resolvedTheme])
-  const toast = (s: string) => {
-    setNotice(s)
-    window.setTimeout(() => setNotice(''), 3500)
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), [])
+  const toast = (message: string, warning = false) => {
+    window.clearTimeout(noticeTimer.current)
+    setNotice({ message, warning })
+    noticeTimer.current = window.setTimeout(() => setNotice(undefined), 3500)
   }
   const openEntry = useCallback(
     (next: NavigationEntry, motion: 'forward' | 'back') => {
@@ -360,26 +365,60 @@ function App() {
       await db.activity.where('projectId').equals(p.id).delete()
       await db.projects.delete(p.id)
     })
-    toast('پروژه حذف شد.')
     backToProjects()
+    void syncCardChanges(toast, 'پروژه و کارت‌های آن حذف شدند.')
   }
   async function removeCard(c: Card) {
     if (!window.confirm('این کارت حذف شود؟')) return
-    await db.cards.delete(c.id)
-    await logActivity(c.projectId, 'delete', `کارت «${c.title}» حذف شد`)
-    toast('کارت حذف شد.')
+    try {
+      await db.transaction('rw', db.cards, db.activity, async () => {
+        await db.cards.delete(c.id)
+        await logActivity(c.projectId, 'delete', `کارت «${c.title}» حذف شد`)
+      })
+    } catch {
+      toast('حذف کارت انجام نشد.', true)
+      return
+    }
+    void syncCardChanges(toast, 'کارت حذف شد.')
   }
-  async function updateCard(c: Card, patch: Partial<Card>, msg: string) {
-    await db.cards.update(c.id, { ...patch, updatedAt: Date.now() })
-    await logActivity(c.projectId, 'update', msg, c.id)
+  async function updateCard(
+    c: Card,
+    patch: Partial<Card> | ((current: Card) => Partial<Card> | undefined),
+    msg: string,
+  ) {
+    try {
+      const updated = await db.transaction(
+        'rw',
+        db.cards,
+        db.activity,
+        async () => {
+          const current = await db.cards.get(c.id)
+          if (!current) return false
+          const changes = typeof patch === 'function' ? patch(current) : patch
+          if (!changes) return false
+          await db.cards.update(c.id, { ...changes, updatedAt: Date.now() })
+          await logActivity(current.projectId, 'update', msg, c.id)
+          return true
+        },
+      )
+      if (updated) void syncCardChanges(toast, 'کارت به‌روزرسانی شد.')
+    } catch {
+      toast('به‌روزرسانی کارت انجام نشد.', true)
+    }
   }
   async function toggleChecklist(c: Card, index: number) {
-    const items = [...(c.checklistItems || [])]
-    if (!items[index]) return
-    items[index] = { ...items[index], done: !items[index].done }
+    const item = c.checklistItems?.[index]
+    if (!item) return
     await updateCard(
       c,
-      { checklistItems: items },
+      (current) => {
+        if (!current.checklistItems?.some(({ id }) => id === item.id)) return
+        return {
+          checklistItems: current.checklistItems.map((entry) =>
+            entry.id === item.id ? { ...entry, done: !entry.done } : entry,
+          ),
+        }
+      },
       `آیتم چک‌لیست «${c.title}» به‌روزرسانی شد`,
     )
   }
@@ -393,9 +432,9 @@ function App() {
       return
     try {
       const n = await importBackup(file)
-      toast(
-        `${n.projects} پروژه، ${n.cards} کارت و ${n.prompts} پرامپت بازیابی شد.`,
-      )
+      const message = `${n.projects} پروژه، ${n.cards} کارت و ${n.prompts} پرامپت بازیابی شد.`
+      if (n.cards) void syncCardChanges(toast, message)
+      else toast(message)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'خطای بازیابی')
     } finally {
@@ -639,7 +678,7 @@ function App() {
           onClose={() => setCardForm(undefined)}
           onSaved={() => {
             setCardForm(undefined)
-            toast('کارت ذخیره شد.')
+            void syncCardChanges(toast, 'کارت ذخیره شد.')
           }}
         />
       )}
@@ -656,9 +695,9 @@ function App() {
         />
       )}
       {notice && (
-        <div className="toast">
-          <Check size={17} />
-          {notice}
+        <div className="toast" role={notice.warning ? 'alert' : 'status'}>
+          {notice.warning ? <CircleAlert size={17} /> : <Check size={17} />}
+          {notice.message}
         </div>
       )}
       <nav className="mobile-tabs">

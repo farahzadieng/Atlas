@@ -10,10 +10,11 @@ import {
 } from '../db'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { Empty } from '../ui'
+import { syncCardChanges } from '../cardSync'
 
 interface InboxProps {
   projects: Project[]
-  toast: (s: string) => void
+  toast: (message: string, warning?: boolean) => void
   inbox: InboxItem[]
 }
 
@@ -62,27 +63,46 @@ export function Inbox({ projects, toast, inbox }: InboxProps) {
                   <button
                     className="soft-button"
                     onClick={async () => {
-                      const now = Date.now()
-                      await db.cards.add({
-                        id: uid(),
-                        projectId: i.projectId!,
-                        type: i.kind === 'task' ? 'task' : 'note',
-                        title: i.content.slice(0, 70),
-                        markdownBody: i.content,
-                        eventDate: today(),
-                        taskStatus: i.kind === 'task' ? 'todo' : undefined,
-                        isMainTask: false,
-                        isPinned: false,
-                        createdAt: now,
-                        updatedAt: now,
-                      })
-                      await db.inbox.delete(i.id)
-                      await logActivity(
-                        i.projectId!,
-                        'create',
-                        'مورد اینباکس به کارت تبدیل شد',
-                      )
-                      toast('به کارت پروژه تبدیل شد.')
+                      const projectId = i.projectId
+                      if (!projectId) return
+                      try {
+                        const converted = await db.transaction(
+                          'rw',
+                          db.cards,
+                          db.inbox,
+                          db.activity,
+                          async () => {
+                            if (!(await db.inbox.get(i.id))) return false
+                            const now = Date.now()
+                            await db.cards.add({
+                              id: uid(),
+                              projectId,
+                              type: i.kind === 'task' ? 'task' : 'note',
+                              title: i.content.slice(0, 70),
+                              markdownBody: i.content,
+                              eventDate: today(),
+                              taskStatus:
+                                i.kind === 'task' ? 'todo' : undefined,
+                              isMainTask: false,
+                              isPinned: false,
+                              createdAt: now,
+                              updatedAt: now,
+                            })
+                            await db.inbox.delete(i.id)
+                            await logActivity(
+                              projectId,
+                              'create',
+                              'مورد اینباکس به کارت تبدیل شد',
+                            )
+                            return true
+                          },
+                        )
+                        if (converted) {
+                          void syncCardChanges(toast, 'به کارت پروژه تبدیل شد.')
+                        }
+                      } catch {
+                        toast('تبدیل به کارت انجام نشد.', true)
+                      }
                     }}
                   >
                     <ArrowLeft size={15} /> تبدیل به کارت
