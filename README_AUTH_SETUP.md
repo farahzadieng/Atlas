@@ -1,65 +1,49 @@
-# Atlas v0.4 — Email OTP configuration
+# راه‌اندازی PocketBase برای اطلس
 
-## 1. Edit exactly one file
+اطلس یک برنامهٔ وب استاتیک است. برای همگام‌سازی دستگاه‌ها به یک سرویس PocketBase و یک حساب کاربری معمولی در آن نیاز داری. برای درخواست دیتابیس رایگان به [farahzadi@outlook.com](mailto:farahzadi@outlook.com) ایمیل بزن.
 
-Open `atlas.config.json` and replace the two placeholders:
+## ۱. راه‌اندازی سرویس
 
-```json
-{
-  "allowedEmail": "you@example.com",
-  "dexieCloudUrl": "https://YOUR_REAL_DATABASE.dexie.cloud"
-}
-```
+با [راهنمای رسمی PocketBase](https://pocketbase.io/docs/going-to-production/) سرویس را راه‌اندازی کن و برای آن آدرس HTTPS بگذار. می‌توانی از Docker و یک پراکسی معکوس مانند Nginx Proxy Manager استفاده کنی. پوشهٔ `pb_data` باید روی فضای ذخیره‌سازی دائمی سرور باشد. مسیر `/api/health` روی دامنهٔ سرویس باید وضعیت ۲۰۰ برگرداند.
 
-This file is imported at **build time** by Vite (including Cloudflare Pages builds). Commit changes to GitHub to deploy the updated settings. Values in this file are **public** in the compiled frontend; never store a password, OTP, `dexie-cloud.key`, secret token or API private key here. The allowedEmail value only selects the intended login identity in the UI — it is **not a server-enforced email allowlist**. Dexie Cloud verifies the OTP and enforces per-user private data isolation.
+## ۲. ساخت حساب و مجموعه
 
-## 2. Create a Dexie Cloud database (one time)
+در پنل مدیریت سرویس، به مسیر `/_/` برو.
 
-From the project directory:
+1. در مجموعهٔ احراز هویت `users`، ورود با ایمیل و رمز را فعال کن و یک کاربر معمولی بساز. ساخت کاربر و دسترسی مدیریتی را برای عموم بسته نگه دار.
+2. یک مجموعهٔ Base به نام `workspaces` بساز. فیلدهای سیستمی از جمله `id` را با تنظیمات پیش‌فرض نگه دار.
+3. فیلد `owner` را به‌صورت Relation اجباری و تک‌انتخابی به مجموعهٔ `users` اضافه کن.
+4. فیلد `data` را به‌صورت JSON اجباری اضافه کن. برای پشتیبانی از رکوردهای بزرگ در بکاپ‌های اطلس، سقف این فیلد و سقف درخواست پراکسی را دست‌کم ۲۴ مگابایت تنظیم کن.
+5. این قوانین را در بخش API Rules مجموعهٔ `workspaces` تنظیم کن.
 
-```bash
-npm install
-npx dexie-cloud create
-```
+| قانون | مقدار |
+| --- | --- |
+| List | `@request.auth.id != "" && owner = @request.auth.id` |
+| View | `@request.auth.id != "" && owner = @request.auth.id` |
+| Create | `@request.auth.id != "" && @request.body.owner = @request.auth.id` |
+| Update | فقط مدیر (Locked) |
+| Delete | فقط مدیر (Locked) |
 
-The CLI sends an email OTP to the database creator. Copy the resulting database URL (also in local `dexie-cloud.json`) into `atlas.config.json`. The `dexie-cloud.key` file is **privileged** and is already gitignored. NEVER push it to GitHub or put it in the PWA. Set `allowedEmail` to the same verified email you will use to log in. The creator email need not equal the user email, but for a personal account using the same email is simplest.
+روی `owner` محدودیت یکتا نگذار. اطلس دسته‌های تغییرات را در چند رکورد نگه می‌دارد. رکوردهای قبلی شامل نسخه‌های پیشین و علامت حذف‌اند و برای بازسازی اطلاعات در یک دستگاه جدید باید حفظ شوند. در تعریف اولیهٔ پیوست، قوانین Update و Delete به مالک اجازهٔ تغییر می‌دادند. اطلس برای همگام‌سازی تنها رکورد جدید می‌سازد و مجموعهٔ موجود با همان تعریف فیلدها قابل استفاده است. برای ساختار پیشنهادشده این دو قانون را قفل کن. [مستندات قوانین دسترسی PocketBase](https://pocketbase.io/docs/api-rules-and-filters/)
 
-## 3. Authorize origins
+اگر در PocketBase یا پراکسی، CORS را محدود کرده‌ای، آدرس دقیق سایت اطلس را مجاز کن. در نسخه‌ای که روی همان دامنهٔ قبلی اطلس میزبانی می‌شود، مرورگر قادر به خواندن داده‌های قدیمی همان دامنه است.
 
-When developing at http://localhost:5173:
+## ۳. ورود تازه
 
-```bash
-npx dexie-cloud whitelist http://localhost:5173
-```
+در صفحهٔ راه‌اندازی، آدرس اصلی سرویس مانند `https://db.example.com`، ایمیل و رمز کاربر مجموعهٔ `users` را وارد کن. اطلس شناسهٔ کاربر را پس از ورود دریافت می‌کند. اگر مقدار `id` **رکورد کاربر** را در فرم وارد کنی، اطلس تطابق آن را هم بررسی می‌کند.
 
-After setting up your deployment URL, whitelist the exact Cloudflare Pages URL, e.g.:
+برای ورود از حساب و رمز معمولی استفاده کن. اطلس تنظیمات اتصال و توکن نشست را روی دستگاه نگه می‌دارد. اطلاعات مدیر PocketBase مخصوص پنل مدیریت است.
 
-```bash
-npx dexie-cloud whitelist https://YOUR_PROJECT.pages.dev
-```
+## ۴. انتقال دستگاه‌های قدیمی
 
-Do this from a local directory containing the privileged CLI key. Do not upload the key to Cloudflare.
+1. نسخهٔ جدید را از همان URL قبلی و در همان مرورگر یا نصب PWA باز کن. صفحهٔ انتقال در دستگاهی که تنظیمات یا داده‌های قدیمی دارد نمایش داده می‌شود.
+2. روی **اتصال و انتقال داده‌ها** بزن و با آدرس، ایمیل و رمز یکسان وارد شو. این کار را روی تمام دستگاه‌هایی انجام بده که دادهٔ قدیمی دارند. ترتیب انتقال آزاد است. اگر انتقال قطع شد، از همان حساب دوباره تلاش کن.
+3. بعد از هر انتقال، در تنظیمات همگام‌سازی را بررسی کن. پس از انتقال همهٔ دستگاه‌ها، همگام‌سازی را روی دستگاه اول هم اجرا کن تا داده‌های اضافه‌شده را بگیرد.
 
-## 4. Local and deployed behavior
+پروژه‌ها، کارت‌ها، پرامپت‌ها، اینباکس، سوابق و دسته‌بندی‌ها با شناسهٔ خود منتقل می‌شوند. هنگام اختلاف بین نسخه‌های قدیمی یک شناسه، زمان ویرایش یا ایجاد تعیین می‌کند کدام نسخه در برنامه نمایش داده شود. تغییرات جدید PocketBase بر نسخه‌های قدیمی اولویت دارند. حذف‌های قدیمی قابل تشخیص از صف تغییرات نیز منتقل می‌شوند. اگر حذفِ قبلی فقط به شکل نبود یک رکورد در یک دستگاه دیده شود، ممکن است همان رکورد از دستگاه دیگری دوباره ظاهر شود.
 
-- `npm run dev` with placeholder config allows **local-only development** and shows a banner (not secure).
-- A production build with placeholder config shows a **setup required** screen, never the workspace.
-- When the cloud URL and email are configured, Dexie Cloud handles OTP email and persistent device login; Atlas only renders the private workspace if the signed-in email matches `allowedEmail`.
-- No SMTP server, Flask backend, or custom OTP handler is required.
+اگر بخشی از داده‌ها فقط روی سرویس قبلی وجود دارد، ابتدا آن را در نسخهٔ قدیمی در یک دستگاه همگام کن یا از آن بکاپ JSON بگیر و پس از ورود به نسخهٔ جدید، در **تنظیمات ← پشتیبان‌گیری** وارد کن. خواندن دادهٔ قدیمی در اطلس از حافظهٔ همان دستگاه انجام می‌شود.
 
-## 5. Important migration note — do NOT skip
+## ۵. همگام‌سازی روزمره
 
-When Dexie Cloud activates, it uses a database name that includes a suffix based on your cloud database URL. This means **old offline data does not automatically appear in your new cloud workspace**. Before activating the cloud settings, export an Atlas JSON backup from v0.3.2, then sign in to the new cloud-connected app and import it. Test on one device before enabling another. Do not delete the old browser database until you have verified the restored data and successful sync.
-
-## 6. Security boundaries
-
-- `allowedEmail` is a *client-side UI restriction*, not a true server-side whitelist of who may register. By default, Dexie Cloud allows email OTP sign-in but private data belongs to the signed-in user and other users cannot see it absent a grant.
-- A production web page's HTML/JS can still be publicly downloaded on Cloudflare Pages unless a separate access policy is installed.
-- The synced account/data separation must be verified in a real Dexie Cloud test before any production deployment.
-- Anyone who controls your allowed email inbox can receive the OTP. Enable MFA on the email account.
-- Sign-out may clear local session/data; back up before testing sign-out, particularly while offline.
-- If you want to prevent other email accounts from *even registering*, that requires an independent server-side access policy (e.g. Cloudflare Access), not only this JSON config.
-
-## 7. Not yet verified
-
-Build and complete Dexie Cloud sync have not been end-to-end verified in Safari on macOS/iOS. Test network interruption, reauthentication, private data permissions, cross-device sync and database upgrades before publishing real data.
+اطلس تغییرات را بلافاصله روی دستگاه ذخیره می‌کند و تا زمان تأیید PocketBase در صف نگه می‌دارد. همگام‌سازی پس از بازگشت اینترنت، باز کردن دوبارهٔ پنجره و به‌صورت دوره‌ای اجرا می‌شود. در تنظیمات می‌توان آن را دستی اجرا کرد یا در صورت نیاز نشست را با وارد کردن دوبارهٔ رمز بازیابی کرد. ظاهر اطلس روی هر دستگاه جداگانه تنظیم می‌شود.

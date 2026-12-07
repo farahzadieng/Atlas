@@ -1,6 +1,6 @@
 {
   "name": "atlas-personal-knowledge-manager",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,10 +14,9 @@
     "format:check": "prettier --check src/App.tsx src/forms src/views src/ui.tsx src/presentation.ts src/promptTags.ts src/navigation.ts src/vite-env.d.ts \"src/**/*.test.ts\" eslint.config.js vitest.config.ts"
   },
   "dependencies": {
-    "dexie": "^4.2.0",
-    "dexie-cloud-addon": "4.4.16",
-    "dexie-react-hooks": "^4.2.0",
+    "idb": "^8.0.4",
     "lucide-react": "^0.468.0",
+    "pocketbase": "^0.29.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

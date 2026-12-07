@@ -13,14 +13,11 @@ import {
   Upload,
   Edit3,
   Check,
-  Mail,
   X,
 } from 'lucide-react'
-import { allowedEmail, cloudUrl } from '../atlasConfig'
-import { saveSettings } from '../deviceSettings'
-import { checkForAppUpdate } from '../appUpdate'
+import { type Connection } from '../deviceSettings'
+import { checkForAppUpdate, withTimeout } from '../appUpdate'
 import { cloudConnectionError, requestCloudSync } from '../cloudSync'
-import { renewCloudSession } from '../cloudSession'
 import {
   useEffect,
   useRef,
@@ -31,6 +28,8 @@ import {
 } from 'react'
 
 interface SettingsProps {
+  connection: Connection
+  editConnection: () => void
   newCategory: string
   projectTypes: ProjectCategory[]
   toast: (s: string) => void
@@ -43,6 +42,8 @@ interface SettingsProps {
 }
 
 export function Settings({
+  connection,
+  editConnection,
   newCategory,
   projectTypes,
   toast,
@@ -57,7 +58,6 @@ export function Settings({
   const [editedTitle, setEditedTitle] = useState('')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
-  const [renewingSession, setRenewingSession] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState('')
   const settingsOpen = useRef(false)
   const [updateStatus, setUpdateStatus] = useState(
@@ -77,38 +77,12 @@ export function Settings({
     setReconnecting(true)
     setConnectionStatus('در حال اتصال دوباره و همگام‌سازی داده‌ها…')
     try {
-      // Dexie refreshes the existing session when needed before it syncs.
-      await requestCloudSync('pull')
-      setConnectionStatus(
-        'اتصال به Dexie Cloud برقرار شد و داده‌ها همگام شدند.',
-      )
+      await requestCloudSync()
+      setConnectionStatus('اتصال به PocketBase برقرار شد و داده‌ها همگام شدند.')
     } catch (error) {
       setConnectionStatus(cloudConnectionError(error))
     } finally {
       setReconnecting(false)
-    }
-  }
-
-  async function signInAgain() {
-    if (reconnecting || renewingSession) return
-    setRenewingSession(true)
-    setConnectionStatus('در حال درخواست کد ورود برای ایمیل ثبت‌شده…')
-    let signedIn = false
-    try {
-      await renewCloudSession()
-      signedIn = true
-      setConnectionStatus('ورود دوباره انجام شد. در حال همگام‌سازی…')
-      await requestCloudSync('pull')
-      setConnectionStatus(
-        'ورود دوباره انجام شد و داده‌ها با Dexie Cloud همگام شدند.',
-      )
-    } catch (error) {
-      const message = cloudConnectionError(error)
-      setConnectionStatus(
-        signedIn ? `ورود دوباره انجام شد. ${message}` : message,
-      )
-    } finally {
-      setRenewingSession(false)
     }
   }
 
@@ -117,13 +91,13 @@ export function Settings({
     setUpdateStatus('در حال بررسی نسخه و همگام‌سازی داده‌ها…')
     const [app, data] = await Promise.allSettled([
       checkForAppUpdate(),
-      requestCloudSync('pull'),
+      withTimeout(requestCloudSync()),
     ])
     if (!settingsOpen.current) return
 
     const dataStatus =
       data.status === 'fulfilled'
-        ? 'داده‌ها با Dexie Cloud همگام شدند.'
+        ? 'داده‌ها با PocketBase همگام شدند.'
         : cloudConnectionError(data.reason)
 
     if (app.status === 'fulfilled' && app.value === 'updated') {
@@ -350,27 +324,18 @@ export function Settings({
             <h2>وضعیت همگام‌سازی</h2>
           </div>
           <p>
-            تغییرات ابتدا روی این دستگاه ذخیره می‌شوند و در صورت اتصال با Dexie
-            Cloud همگام می‌شوند.
+            تغییرات ابتدا روی این دستگاه ذخیره می‌شوند و در صورت اتصال با
+            PocketBase همگام می‌شوند.
           </p>
           <div className="action-row">
             <button
               className="soft-button"
               type="button"
               onClick={() => void reconnectCloud()}
-              disabled={reconnecting || renewingSession}
+              disabled={reconnecting}
             >
               <RefreshCw size={17} aria-hidden="true" />
-              {reconnecting ? 'در حال اتصال…' : 'اتصال دوباره به Dexie Cloud'}
-            </button>
-            <button
-              className="soft-button"
-              type="button"
-              onClick={() => void signInAgain()}
-              disabled={reconnecting || renewingSession}
-            >
-              <Mail size={17} aria-hidden="true" />
-              ورود دوباره با کد ایمیلی
+              {reconnecting ? 'در حال اتصال…' : 'اتصال دوباره به PocketBase'}
             </button>
           </div>
           <div className="cloud-connection-result" role="status">
@@ -379,42 +344,23 @@ export function Settings({
         </section>
         <section className="panel">
           <div className="section-title">
-            <h2>اتصال به Dexie Cloud</h2>
+            <h2>اتصال به PocketBase</h2>
           </div>
           <p className="muted">
-            تنظیمات اتصال فقط روی این دستگاه ذخیره شده‌اند و در GitHub منتشر
-            نمی‌شوند.
+            در دستگاه‌های دیگر با همین آدرس و حساب وارد شو.
           </p>
           <p className="muted" dir="ltr">
-            {allowedEmail}
+            {connection.email}
           </p>
           <p className="muted" dir="ltr">
-            {cloudUrl}
+            {connection.url}
           </p>
           <button
             className="soft-button"
-            onClick={async () => {
-              if (
-                !window.confirm(
-                  'قبل از تغییر دیتابیس، از اطلاعات نسخه فعلی پشتیبان بگیر. تغییر اتصال، داده‌های فضای ابری قبلی را منتقل نمی‌کند. ادامه می‌دهی؟',
-                )
-              )
-                return
-              const nextEmail = window.prompt('ایمیل حساب جدید:', allowedEmail)
-              if (nextEmail === null) return
-              const nextUrl = window.prompt('آدرس Dexie Cloud جدید:', cloudUrl)
-              if (nextUrl === null) return
-              try {
-                await saveSettings({ email: nextEmail, dexieCloudUrl: nextUrl })
-                window.location.reload()
-              } catch (e) {
-                window.alert(
-                  e instanceof Error ? e.message : 'تنظیمات نامعتبر است.',
-                )
-              }
-            }}
+            type="button"
+            onClick={editConnection}
           >
-            تغییر اتصال (پس از بکاپ)
+            ورود دوباره یا تغییر اتصال
           </button>
         </section>
         <section className="panel">

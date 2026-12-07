@@ -1,32 +1,56 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { loadSettings, normalizeSettings, saveSettings } from './deviceSettings'
+import {
+  loadSettings,
+  normalizeSettings,
+  saveSettings,
+  saveToken,
+} from './deviceSettings'
 
-describe('device-local Dexie Cloud settings', () => {
-  it('normalizes and persists the selected connection', async () => {
+describe('device-local PocketBase connection', () => {
+  it('normalizes and persists the connection and session', async () => {
     expect(await loadSettings()).toBeNull()
-    await saveSettings({
-      email: '  User@Example.com ',
-      dexieCloudUrl: ' https://atlas-example.dexie.cloud/ ',
-    })
+    const connection = normalizeSettings(
+      '  User@Example.com ',
+      ' https://db.example.com/ ',
+      'user123',
+    )
+    await saveSettings(connection, 'session-token')
     expect(await loadSettings()).toEqual({
-      email: 'user@example.com',
-      dexieCloudUrl: 'https://atlas-example.dexie.cloud',
+      connection: {
+        email: 'user@example.com',
+        url: 'https://db.example.com',
+        userId: 'user123',
+      },
+      token: 'session-token',
+    })
+    await saveToken(connection, 'refreshed-token')
+    expect((await loadSettings())?.token).toBe('refreshed-token')
+    const other = normalizeSettings(
+      'second@example.com',
+      'https://other.example.com',
+      'second',
+    )
+    await saveSettings(other, 'second-token')
+    await saveToken(connection, 'expired-token')
+    expect(await loadSettings()).toEqual({
+      connection: other,
+      token: 'second-token',
     })
   })
 
   it.each([
-    'http://atlas-example.dexie.cloud',
-    'https://atlas-example.dexie.cloud/path',
-    'https://atlas-example.dexie.cloud.example.org',
-    'https://atlas-example.dexie.cloud?foo=bar',
+    'http://db.example.com',
+    'https://db.example.com/path',
+    'https://name:password@db.example.com',
+    'https://db.example.com?foo=bar',
   ])('rejects invalid database origin %s', (url) => {
     expect(() => normalizeSettings('user@example.com', url)).toThrow()
   })
 
   it('rejects an invalid email', () => {
     expect(() =>
-      normalizeSettings('invalid', 'https://atlas-example.dexie.cloud'),
+      normalizeSettings('invalid', 'https://db.example.com'),
     ).toThrow()
   })
 })

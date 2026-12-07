@@ -1,25 +1,17 @@
 import 'fake-indexeddb/auto'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { sync } = vi.hoisted(() => ({ sync: vi.fn() }))
+vi.mock('./cloudSync', () => ({ requestCloudSync: vi.fn() }))
 
-// Exercise the real IndexedDB tables and transactions without starting cloud sync.
-vi.mock('dexie-cloud-addon', () => ({
-  default: (database: {
-    cloud?: { configure: () => void; sync: typeof sync }
-  }) => {
-    database.cloud = { configure: () => {}, sync }
-  },
-}))
-vi.mock('./atlasConfig', () => ({
-  cloudUrl: 'https://atlas-example.dexie.cloud',
-}))
-
-import { db, importBackup } from './db'
+import { db, importBackup, selectWorkspace } from './db'
+import { requestCloudSync } from './cloudSync'
 import { syncCardChanges } from './cardSync'
+import { Workspace } from './workspace'
 
-afterAll(async () => {
-  await db.delete()
+const sync = vi.mocked(requestCloudSync)
+
+beforeEach(() => {
+  selectWorkspace(new Workspace(crypto.randomUUID()))
 })
 
 function backup(data: object) {
@@ -96,13 +88,13 @@ describe('card sync notifications', () => {
     const notify = vi.fn()
     const pending = syncCardChanges(notify, 'کارت به‌روزرسانی شد.')
 
-    expect(sync).toHaveBeenCalledWith({ purpose: 'push', wait: true })
+    expect(sync).toHaveBeenCalledOnce()
     expect(notify).not.toHaveBeenCalled()
     confirm()
     await pending
 
     expect(notify).toHaveBeenCalledExactlyOnceWith(
-      'کارت به‌روزرسانی شد. همگام‌سازی با Dexie Cloud انجام شد.',
+      'کارت به‌روزرسانی شد. همگام‌سازی با PocketBase انجام شد.',
     )
   })
 
@@ -114,7 +106,7 @@ describe('card sync notifications', () => {
     await syncCardChanges(notify, 'کارت ذخیره شد.')
 
     expect(notify).toHaveBeenCalledExactlyOnceWith(
-      'کارت ذخیره شد. همگام‌سازی با Dexie Cloud هنوز تأیید نشده است.',
+      'کارت ذخیره شد. همگام‌سازی با PocketBase هنوز تأیید نشده است.',
       true,
     )
   })
@@ -130,7 +122,7 @@ describe('card sync notifications', () => {
     await pending
 
     expect(notify).toHaveBeenCalledExactlyOnceWith(
-      'کارت حذف شد. همگام‌سازی با Dexie Cloud هنوز تأیید نشده است.',
+      'کارت حذف شد. همگام‌سازی با PocketBase هنوز تأیید نشده است.',
       true,
     )
   })

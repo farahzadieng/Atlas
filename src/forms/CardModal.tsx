@@ -7,7 +7,7 @@ import {
   type ChecklistItem,
   uid,
   db,
-  logActivity,
+  activityEntry,
 } from '../db'
 import { useState, type FormEvent } from 'react'
 import { Modal, Markdown } from '../ui'
@@ -89,19 +89,21 @@ export function CardModal({
     setSaving(true)
     setSaveError('')
     try {
-      await db.transaction('rw', db.cards, db.activity, async () => {
+      await db.transaction((tx) => {
         if (initial) {
-          if (!(await db.cards.update(initial.id, { ...c }))) {
+          if (!tx.cards.update(initial.id, { ...c })) {
             throw new Error('Card no longer exists')
           }
         } else {
-          await db.cards.add(c)
+          tx.cards.add(c)
         }
-        await logActivity(
-          projectId,
-          initial ? 'update' : 'create',
-          `کارت «${c.title}» ${initial ? 'ویرایش' : 'ایجاد'} شد`,
-          c.id,
+        tx.activity.add(
+          activityEntry(
+            projectId,
+            initial ? 'update' : 'create',
+            `کارت «${c.title}» ${initial ? 'ویرایش' : 'ایجاد'} شد`,
+            c.id,
+          ),
         )
       })
     } catch {

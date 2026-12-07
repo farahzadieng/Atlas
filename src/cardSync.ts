@@ -1,3 +1,4 @@
+import { withTimeout } from './appUpdate'
 import { requestCloudSync } from './cloudSync'
 
 export async function syncCardChanges(
@@ -5,14 +6,12 @@ export async function syncCardChanges(
   localMessage: string,
 ) {
   try {
-    // The push promise waits for Dexie Cloud's pending mutations to clear.
-    await requestCloudSync('push')
+    await withTimeout(requestCloudSync())
+    notify(`${localMessage} همگام‌سازی با PocketBase انجام شد.`)
   } catch {
     notify(
-      `${localMessage} همگام‌سازی با Dexie Cloud هنوز تأیید نشده است.`,
+      `${localMessage} همگام‌سازی با PocketBase هنوز تأیید نشده است.`,
       true,
     )
-    return
   }
-  notify(`${localMessage} همگام‌سازی با Dexie Cloud انجام شد.`)
 }

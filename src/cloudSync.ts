@@ -1,56 +1,96 @@
-import { db } from './db'
-import { withTimeout } from './appUpdate'
+import { notifyRecords, subscribeToRecords } from './db'
+import { type PocketBaseSession } from './pocketbase'
 
-let requests = { pending: 0, lastFailure: 0 }
-const subscribers = new Set<() => void>()
+export { cloudConnectionError } from './pocketbase'
 
-export const getCloudSyncRequests = () => requests
+let status = { syncing: false, lastConfirmed: 0, failed: false }
+let active: { sync: () => Promise<void> } | undefined
+const listeners = new Set<() => void>()
 
-export function subscribeToCloudSyncRequests(listener: () => void) {
-  subscribers.add(listener)
+export const getCloudSyncStatus = () => status
+export function subscribeToCloudSyncStatus(listener: () => void) {
+  listeners.add(listener)
   return () => {
-    subscribers.delete(listener)
+    listeners.delete(listener)
   }
 }
 
-function updateRequests(pending: number, lastFailure = requests.lastFailure) {
-  requests = { pending, lastFailure }
-  subscribers.forEach((listener) => listener())
+function updateStatus(next: typeof status) {
+  status = next
+  listeners.forEach((listener) => listener())
 }
 
-export async function requestCloudSync(purpose: 'push' | 'pull') {
-  updateRequests(requests.pending + 1)
-  try {
-    await withTimeout(db.cloud.sync({ purpose, wait: true }))
-  } catch (error) {
-    updateRequests(requests.pending, Date.now())
-    throw error
-  } finally {
-    updateRequests(requests.pending - 1)
+export function startCloudSync(session: PocketBaseSession) {
+  let stopped = false
+  let requested = false
+  let running: Promise<void> | undefined
+  let editTimer: number | undefined
+  const run = async () => {
+    updateStatus({ ...status, syncing: true, failed: false })
+    try {
+      while (requested && !stopped) {
+        requested = false
+        await session.synchronize(undefined, () =>
+          notifyRecords(session.workspace),
+        )
+      }
+      if (!stopped)
+        updateStatus({
+          syncing: false,
+          lastConfirmed: Date.now(),
+          failed: false,
+        })
+    } catch (error) {
+      if (!stopped) updateStatus({ ...status, syncing: false, failed: true })
+      throw error
+    } finally {
+      running = undefined
+    }
+  }
+  const controller = {
+    sync() {
+      requested = true
+      return (running ??= run())
+    },
+  }
+  active = controller
+  updateStatus({ syncing: false, lastConfirmed: 0, failed: false })
+  function check() {
+    if (navigator.onLine && !stopped) void controller.sync().catch(() => {})
+  }
+  const unsubscribe = subscribeToRecords((localEdit) => {
+    if (!localEdit) return
+    window.clearTimeout(editTimer)
+    editTimer = window.setTimeout(check, 350)
+  })
+  let stopWatching: (() => void) | undefined
+  let remoteTimer: number | undefined
+  const startup = window.setTimeout(() => {
+    check()
+    stopWatching = session.watch(() => {
+      window.clearTimeout(remoteTimer)
+      remoteTimer = window.setTimeout(check, 500)
+    })
+  })
+  const interval = window.setInterval(check, 30_000)
+  window.addEventListener('focus', check)
+  window.addEventListener('online', check)
+  return () => {
+    stopped = true
+    if (active === controller) active = undefined
+    unsubscribe()
+    stopWatching?.()
+    window.clearTimeout(startup)
+    window.clearTimeout(remoteTimer)
+    window.clearTimeout(editTimer)
+    window.clearInterval(interval)
+    window.removeEventListener('focus', check)
+    window.removeEventListener('online', check)
   }
 }
 
-export function cloudConnectionError(error: unknown) {
-  const message = error instanceof Error ? error.message : ''
-  if (message === 'User cancelled') return 'ورود دوباره لغو شد.'
-  if (message === 'Atlas renewal requires the same account') {
-    return 'برای بازیابی نشست، از همان ایمیل ثبت‌شده در اطلس استفاده کن.'
-  }
-  if (/refresh token (?:missing|has expired)|\b401\b/i.test(message)) {
-    return 'نشست Dexie Cloud نیاز به تأیید دوباره دارد. «ورود دوباره با کد ایمیلی» را بزن.'
-  }
-  const license =
-    db.cloud.syncState.value.license ??
-    db.cloud.currentUser.value.license?.status
-  if (license === 'expired' || /license expired/i.test(message)) {
-    return 'مجوز Dexie Cloud منقضی شده است. وضعیت حساب را در Dexie Cloud Manager بررسی کن.'
-  }
-  if (license === 'deactivated') {
-    return 'مجوز Dexie Cloud غیرفعال است. وضعیت حساب را در Dexie Cloud Manager بررسی کن.'
-  }
-  if (!navigator.onLine) return 'دستگاه آفلاین است. اتصال اینترنت را بررسی کن.'
-  if (/\b403\b/.test(message)) {
-    return 'Dexie Cloud درخواست را رد کرد (۴۰۳). مجوز حساب را بررسی کن.'
-  }
-  return 'اتصال به Dexie Cloud هنوز تأیید نشده است. دوباره تلاش کن.'
+export function requestCloudSync() {
+  return (
+    active?.sync() ?? Promise.reject(new Error('ابتدا به PocketBase وارد شو.'))
+  )
 }

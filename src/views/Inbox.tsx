@@ -4,7 +4,7 @@ import {
   db,
   uid,
   today,
-  logActivity,
+  activityEntry,
   type Project,
   type InboxItem,
 } from '../db'
@@ -66,37 +66,32 @@ export function Inbox({ projects, toast, inbox }: InboxProps) {
                       const projectId = i.projectId
                       if (!projectId) return
                       try {
-                        const converted = await db.transaction(
-                          'rw',
-                          db.cards,
-                          db.inbox,
-                          db.activity,
-                          async () => {
-                            if (!(await db.inbox.get(i.id))) return false
-                            const now = Date.now()
-                            await db.cards.add({
-                              id: uid(),
-                              projectId,
-                              type: i.kind === 'task' ? 'task' : 'note',
-                              title: i.content.slice(0, 70),
-                              markdownBody: i.content,
-                              eventDate: today(),
-                              taskStatus:
-                                i.kind === 'task' ? 'todo' : undefined,
-                              isMainTask: false,
-                              isPinned: false,
-                              createdAt: now,
-                              updatedAt: now,
-                            })
-                            await db.inbox.delete(i.id)
-                            await logActivity(
+                        const converted = await db.transaction((tx) => {
+                          if (!tx.inbox.get(i.id)) return false
+                          const now = Date.now()
+                          tx.cards.add({
+                            id: uid(),
+                            projectId,
+                            type: i.kind === 'task' ? 'task' : 'note',
+                            title: i.content.slice(0, 70),
+                            markdownBody: i.content,
+                            eventDate: today(),
+                            taskStatus: i.kind === 'task' ? 'todo' : undefined,
+                            isMainTask: false,
+                            isPinned: false,
+                            createdAt: now,
+                            updatedAt: now,
+                          })
+                          tx.inbox.delete(i.id)
+                          tx.activity.add(
+                            activityEntry(
                               projectId,
                               'create',
                               'مورد اینباکس به کارت تبدیل شد',
-                            )
-                            return true
-                          },
-                        )
+                            ),
+                          )
+                          return true
+                        })
                         if (converted) {
                           void syncCardChanges(toast, 'به کارت پروژه تبدیل شد.')
                         }

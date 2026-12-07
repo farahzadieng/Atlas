@@ -7,7 +7,7 @@ import {
   useLayoutEffect,
   useCallback,
 } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { type Connection } from './deviceSettings'
 import {
   LayoutDashboard,
   FolderKanban,
@@ -24,7 +24,9 @@ import {
 } from 'lucide-react'
 import {
   db,
-  logActivity,
+  activityEntry,
+  readRecords,
+  subscribeToRecords,
   importBackup,
   saveDownload,
   type Project,
@@ -70,7 +72,13 @@ const sidebarItems = [
 
 type SidebarItem = (typeof sidebarItems)[number][0]
 
-function App() {
+function App({
+  connection,
+  editConnection,
+}: {
+  connection: Connection
+  editConnection: () => void
+}) {
   const [entry, setEntry] = useState<NavigationEntry>(
     () => window.history.state?.atlas ?? initialEntry,
   )
@@ -109,25 +117,49 @@ function App() {
     [filter, setFilter] = useState('all'),
     [promptTag, setPromptTag] = useState('all')
   const fileRef = useRef<HTMLInputElement>(null)
-  const loadedProjects = useLiveQuery(() => db.projects.toArray(), [])
+  const [records, setRecords] =
+    useState<Awaited<ReturnType<typeof readRecords>>>()
+  useEffect(() => {
+    let request = 0
+    function load() {
+      const current = ++request
+      void readRecords()
+        .then((snapshot) => {
+          if (current === request) setRecords(snapshot)
+        })
+        .catch(() => {
+          if (current === request)
+            setNotice({
+              message: 'خواندن داده‌های دستگاه انجام نشد.',
+              warning: true,
+            })
+        })
+    }
+    const unsubscribe = subscribeToRecords(load)
+    load()
+    return () => {
+      request++
+      unsubscribe()
+    }
+  }, [])
+  const loadedProjects = records?.projects
+  const loadedCards = records?.cards
   const projects = loadedProjects ?? []
-  const projectTypes = useLiveQuery(() => db.projectTypes.toArray(), []) ?? []
-  const loadedCards = useLiveQuery(() => db.cards.toArray(), [])
   const cards = loadedCards ?? []
-  const activitySummary = useLiveQuery(async () => {
+  const projectTypes = records?.projectTypes ?? []
+  const activitySummary = useMemo(() => {
+    if (!records) return
     const latestActivity = new Map<string, number>()
     const activities: Activity[] = []
-    await db.activity
-      .orderBy('createdAt')
-      .reverse()
-      .each((activity) => {
-        if (activities.length < 8) activities.push(activity)
-        if (!latestActivity.has(activity.projectId)) {
-          latestActivity.set(activity.projectId, activity.createdAt)
-        }
-      })
+    for (const activity of records.activity
+      .slice()
+      .sort((a, b) => b.createdAt - a.createdAt)) {
+      if (activities.length < 8) activities.push(activity)
+      if (!latestActivity.has(activity.projectId))
+        latestActivity.set(activity.projectId, activity.createdAt)
+    }
     return { activities, latestActivity }
-  }, [])
+  }, [records])
   const recentProjects = useMemo(
     () =>
       loadedProjects && loadedCards && activitySummary
@@ -139,8 +171,8 @@ function App() {
         : undefined,
     [loadedProjects, loadedCards, activitySummary],
   )
-  const prompts = useLiveQuery(() => db.prompts.toArray(), []) ?? []
-  const inbox = useLiveQuery(() => db.inbox.toArray(), []) ?? []
+  const prompts = records?.prompts ?? []
+  const inbox = records?.inbox ?? []
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)')
     const onChange = (event: MediaQueryListEvent) =>
@@ -361,20 +393,27 @@ function App() {
       )
     )
       return
-    await db.transaction('rw', db.projects, db.cards, db.activity, async () => {
-      await db.cards.where('projectId').equals(p.id).delete()
-      await db.activity.where('projectId').equals(p.id).delete()
-      await db.projects.delete(p.id)
-    })
+    try {
+      await db.transaction((tx) => {
+        tx.cards.deleteByProject(p.id)
+        tx.activity.deleteByProject(p.id)
+        tx.projects.delete(p.id)
+      })
+    } catch {
+      toast('حذف پروژه انجام نشد.', true)
+      return
+    }
     backToProjects()
     void syncCardChanges(toast, 'پروژه و کارت‌های آن حذف شدند.')
   }
   async function removeCard(c: Card) {
     if (!window.confirm('این کارت حذف شود؟')) return
     try {
-      await db.transaction('rw', db.cards, db.activity, async () => {
-        await db.cards.delete(c.id)
-        await logActivity(c.projectId, 'delete', `کارت «${c.title}» حذف شد`)
+      await db.transaction((tx) => {
+        tx.cards.delete(c.id)
+        tx.activity.add(
+          activityEntry(c.projectId, 'delete', `کارت «${c.title}» حذف شد`),
+        )
       })
     } catch {
       toast('حذف کارت انجام نشد.', true)
@@ -388,20 +427,15 @@ function App() {
     msg: string,
   ) {
     try {
-      const updated = await db.transaction(
-        'rw',
-        db.cards,
-        db.activity,
-        async () => {
-          const current = await db.cards.get(c.id)
-          if (!current) return false
-          const changes = typeof patch === 'function' ? patch(current) : patch
-          if (!changes) return false
-          await db.cards.update(c.id, { ...changes, updatedAt: Date.now() })
-          await logActivity(current.projectId, 'update', msg, c.id)
-          return true
-        },
-      )
+      const updated = await db.transaction((tx) => {
+        const current = tx.cards.get(c.id)
+        if (!current) return false
+        const changes = typeof patch === 'function' ? patch(current) : patch
+        if (!changes) return false
+        tx.cards.update(c.id, { ...changes, updatedAt: Date.now() })
+        tx.activity.add(activityEntry(current.projectId, 'update', msg, c.id))
+        return true
+      })
       if (updated) void syncCardChanges(toast, 'کارت به‌روزرسانی شد.')
     } catch {
       toast('به‌روزرسانی کارت انجام نشد.', true)
@@ -512,7 +546,7 @@ function App() {
         <div className="sidebar-foot">
           <div className="offline-label">
             <span className="online-dot" /> ذخیره روی دستگاه
-            <small>همگام‌سازی با Dexie Cloud</small>
+            <small>همگام‌سازی با PocketBase</small>
           </div>
           <small dir="ltr" className="atlas-release-label">
             {__ATLAS_VERSION__}
@@ -639,6 +673,8 @@ function App() {
           )}
           {page === 'settings' && (
             <Settings
+              connection={connection}
+              editConnection={editConnection}
               newCategory={newCategory}
               projectTypes={projectTypes}
               toast={toast}

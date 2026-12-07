@@ -6,9 +6,9 @@
 /* Atlas private access */
 .atlas-auth-screen{min-height:100dvh;display:grid;place-items:center;background:var(--bg,#f7f5ef);padding:24px}
 .atlas-auth-panel{width:min(100%,440px);padding:32px;border-radius:20px;background:var(--panel,#fff);box-shadow:0 18px 60px #00000010;display:flex;flex-direction:column;align-items:stretch;gap:14px;text-align:center}
-.atlas-auth-panel h1{margin:0}.atlas-auth-panel p{margin:0;color:var(--muted,#687185)}
+.atlas-auth-panel h1{margin:0}.atlas-auth-panel p{margin:0;color:var(--text)}
 .atlas-auth-panel button{justify-content:center}.atlas-auth-logo{display:block;margin:auto;width:50px;height:50px}
-.atlas-auth-email{padding:12px;border:1px solid #9daec144;border-radius:9px;overflow-wrap:anywhere}.atlas-auth-error{color:#c84242!important}.atlas-auth-panel small{opacity:.7}.atlas-dev-warning{padding:9px 16px;background:#ffedc5;color:#724e09;text-align:center;font-size:13px}
+.atlas-auth-email{padding:12px;border:1px solid #9daec144;border-radius:9px;overflow-wrap:anywhere}.atlas-auth-panel p.atlas-auth-error{color:var(--danger)}.atlas-auth-panel small{opacity:.7}.atlas-dev-warning{padding:9px 16px;background:#ffedc5;color:#724e09;text-align:center;font-size:13px}
 
 /* Atlas v0.4.3 — iOS home-screen safe areas and readable bottom navigation */
 @media (max-width:850px) {
@@ -78,7 +78,7 @@
 /* Runtime configuration wizard */
 .atlas-setup-form { display: flex; flex-direction: column; gap: 16px; margin: 18px 0; text-align: right; }
 .atlas-setup-form label { display: flex; flex-direction: column; gap: 7px; font-weight: 600; }
-.atlas-setup-form input { width: 100%; min-width: 0; font-size: 16px; direction: ltr; text-align: left; padding: 12px; border-radius: 12px; border: 1px solid var(--border, #c6c6c6); background: var(--surface, white); color: inherit; }
+.atlas-setup-form input { width: 100%; min-width: 0; font-size: 16px; direction: ltr; text-align: left; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface, white); color: inherit; }
 .atlas-setup-form button { justify-content: center; }
 
 /* Atlas v0.5.1: sidebar identity and release indicator */
@@ -328,3 +328,14 @@
 @media (max-width: 560px) {
   .cloud-sync-status { min-inline-size: 0; }
 }
+
+.atlas-setup-guide { text-align: start; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.atlas-setup-guide summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
+.atlas-setup-guide ol { padding-inline-start: 24px; margin-block: 4px 12px; }
+.atlas-setup-guide p + p { margin-block-start: 8px; }
+.atlas-setup-guide a { color: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.atlas-setup-form button { min-height: 44px; }
+[data-theme=dark] .atlas-setup-form .primary { color: var(--bg); }
+
+.atlas-migration-dialog { color: var(--text); border: 1px solid var(--line); margin: auto; width: min(calc(100% - 32px), 440px); max-height: calc(100dvh - 32px); overflow: auto; }
+.atlas-migration-dialog::backdrop { background: rgb(10 16 25 / 55%); }

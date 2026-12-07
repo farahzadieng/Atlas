@@ -5,7 +5,7 @@ import {
   type ProjectType,
   uid,
   db,
-  logActivity,
+  activityEntry,
 } from '../db'
 import { useState, type FormEvent } from 'react'
 import { Modal } from '../ui'
@@ -48,12 +48,18 @@ export function ProjectModal({
       updatedAt: now,
       ...(archive ? { archivedAt: initial?.archivedAt || now } : {}),
     }
-    await db.projects.put(p)
-    await logActivity(
-      p.id,
-      initial ? 'update' : 'create',
-      initial ? `پروژه «${p.title}» ویرایش شد` : `پروژه «${p.title}» ایجاد شد`,
-    )
+    await db.transaction((tx) => {
+      tx.projects.put(p)
+      tx.activity.add(
+        activityEntry(
+          p.id,
+          initial ? 'update' : 'create',
+          initial
+            ? `پروژه «${p.title}» ویرایش شد`
+            : `پروژه «${p.title}» ایجاد شد`,
+        ),
+      )
+    })
     onSaved(p)
   }
   return (

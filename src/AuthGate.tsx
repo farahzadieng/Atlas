@@ -1,81 +1,348 @@
-import { useEffect, useRef, useState } from 'react'
-import { useObservable } from 'dexie-react-hooks'
-import { db } from './db'
-import { allowedEmail } from './atlasConfig'
-import App from './App'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { selectWorkspace } from './db'
+import {
+  loadLegacyEmail,
+  loadSettings,
+  normalizeSettings,
+  saveSettings,
+} from './deviceSettings'
+import { readLegacyWorkspace } from './legacy'
+import {
+  cloudConnectionError,
+  restoreSession,
+  signIn,
+  type PocketBaseSession,
+} from './pocketbase'
+import { startCloudSync } from './cloudSync'
 
-// Read the persisted Dexie Cloud user only after the database has opened.
-// A single explicit login action owns the OTP flow; never start login from render/effects.
-function CloudAuthGate() {
-  const user = useObservable(db.cloud.currentUser)
-  const [databaseReady, setDatabaseReady] = useState(false)
-  const [busy, setBusy] = useState(false)
+const App = lazy(() => import('./App'))
+
+function WorkspaceApp({
+  session,
+  editConnection,
+}: {
+  session: PocketBaseSession
+  editConnection: () => void
+}) {
+  useEffect(() => {
+    if (navigator.storage?.persist)
+      void navigator.storage.persist().catch(() => {})
+    return startCloudSync(session)
+  }, [session])
+  return (
+    <Suspense
+      fallback={
+        <main className="atlas-auth-screen" dir="rtl">
+          <p role="status">در حال بارگذاری اطلس…</p>
+        </main>
+      }
+    >
+      <App connection={session.connection} editConnection={editConnection} />
+    </Suspense>
+  )
+}
+
+export default function AuthGate() {
+  const [session, setSession] = useState<PocketBaseSession>()
+  const [editing, setEditing] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [storageError, setStorageError] = useState(false)
+  const [legacyEmail, setLegacyEmail] = useState<string>()
+  const [isUpgrade, setIsUpgrade] = useState(false)
+  const [email, setEmail] = useState('')
+  const [url, setUrl] = useState('')
+  const [userId, setUserId] = useState('')
+  const [password, setPassword] = useState('')
+  const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
-  const loginPending = useRef(false)
+  const pending = useRef(false)
+
+  function setConnection(next: PocketBaseSession) {
+    next.markPersisted()
+    selectWorkspace(next.workspace)
+    setSession(next)
+  }
 
   useEffect(() => {
-    let live = true
-    void db.open().then(() => {
-      if (live) setDatabaseReady(true)
-    }).catch(e => {
-      if (live) setError(e instanceof Error ? e.message : 'باز کردن پایگاه داده ناموفق بود.')
-    })
-    return () => { live = false }
+    let current = true
+    if (!document.documentElement.dataset.theme) {
+      let mode: string | null = null
+      try {
+        mode = localStorage.getItem('atlas-theme-mode')
+      } catch {
+        /* Use the system theme if storage is unavailable. */
+      }
+      document.documentElement.dataset.theme =
+        mode === 'dark' || mode === 'light'
+          ? mode
+          : window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+    }
+    async function initialize() {
+      const saved = await loadSettings()
+      if (saved) {
+        if (current)
+          setConnection(restoreSession(saved.connection, saved.token))
+        return
+      }
+      const previousEmail = await loadLegacyEmail()
+      const changes = await readLegacyWorkspace(previousEmail)
+      if (!current) return
+      setIsUpgrade(Boolean(previousEmail || changes.length))
+      setLegacyEmail(previousEmail)
+      setEmail(previousEmail ?? '')
+    }
+    void initialize()
+      .catch((error) => {
+        if (current) {
+          setStorageError(true)
+          setError(cloudConnectionError(error))
+        }
+      })
+      .finally(() => {
+        if (current) setLoading(false)
+      })
+    return () => {
+      current = false
+    }
   }, [])
 
-  const email = user?.email?.trim().toLowerCase()
-  const authorized = databaseReady && user?.isLoggedIn === true && email === allowedEmail
-  const wrongAccount = databaseReady && user?.isLoggedIn === true && email !== allowedEmail
+  function editConnection() {
+    if (!session) return
+    const { connection } = session
+    setEmail(connection.email)
+    setUrl(connection.url)
+    setUserId(connection.userId)
+    setPassword('')
+    setError('')
+    setEditing(true)
+  }
 
-  useEffect(() => {
-    if (!authorized || !navigator.storage?.persist) return
-    // Best effort only; WebKit may refuse or ignore persistent storage requests.
-    void navigator.storage.persist().catch(() => {})
-  }, [authorized])
-
-  async function login() {
-    if (loginPending.current || !databaseReady || user === undefined) return
-    loginPending.current = true
-    setBusy(true)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending.current) return
+    pending.current = true
+    setProgress('در حال بررسی حساب PocketBase…')
     setError('')
     try {
-      await db.cloud.login({ email: allowedEmail, grant_type: 'otp' })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'ورود انجام نشد. دوباره تلاش کن.')
+      const connection = normalizeSettings(email, url, userId)
+      const next = await signIn(connection, password)
+      setProgress(
+        isUpgrade
+          ? 'در حال ادغام و انتقال داده‌های این دستگاه…'
+          : 'در حال دریافت داده‌ها از PocketBase…',
+      )
+      const legacy = isUpgrade
+        ? await readLegacyWorkspace(legacyEmail)
+        : undefined
+      await next.synchronize(legacy)
+      await saveSettings(next.connection, next.token)
+      setConnection(next)
+      setIsUpgrade(false)
+      setEditing(false)
+      setPassword('')
+    } catch (error) {
+      setError(cloudConnectionError(error))
     } finally {
-      loginPending.current = false
-      setBusy(false)
+      setProgress('')
+      pending.current = false
     }
   }
 
-  async function logout() {
-    if (loginPending.current) return
-    setBusy(true)
-    setError('')
-    try { await db.cloud.logout() }
-    catch (e) { setError(e instanceof Error ? e.message : 'خروج انجام نشد.') }
-    finally { setBusy(false) }
-  }
-
-  if (authorized) return <App />
-  return <main className="atlas-auth-screen" dir="rtl">
-    <section className="atlas-auth-panel">
-      <img className="atlas-auth-logo" src="/icon-192.png" width={50} height={50} alt="" />
-      <h1>ورود به اطلس</h1>
-      <p>فضای کاری شخصی شما، با کد یک‌بارمصرف ایمیلی</p>
-      <div className="atlas-auth-email" dir="ltr">{allowedEmail}</div>
-      {!databaseReady || user === undefined ?
-        <p role="status">در حال بازیابی نشست قبلی…</p> : <>
-          {wrongAccount && <p className="atlas-auth-error">حساب فعلی با ایمیل تعریف‌شده متفاوت است. ابتدا خارج شو.</p>}
-          <button className="primary" type="button" onClick={login} disabled={busy || wrongAccount}>
-            {busy ? 'در حال انجام ورود…' : 'ارسال کد ورود به ایمیل'}
-          </button>
-          {wrongAccount && <button className="soft-button" type="button" onClick={logout} disabled={busy}>خروج از حساب دیگر</button>}
-        </>}
-      {error && <p role="alert" className="atlas-auth-error">{error}</p>}
-      <small>تا وقتی داده‌های سایت روی دستگاه باقی بمانند، Dexie Cloud نشست را ذخیره می‌کند.</small>
-    </section>
-  </main>
+  if (session && !editing)
+    return <WorkspaceApp session={session} editConnection={editConnection} />
+  const content = (
+    <>
+      <img
+        className="atlas-auth-logo"
+        src="/icon-192.png"
+        width={50}
+        height={50}
+        alt=""
+      />
+      <h1 id="atlas-setup-title">
+        {loading
+          ? 'اطلس'
+          : storageError
+            ? 'خطای خواندن داده‌ها'
+            : editing
+              ? 'اتصال به PocketBase'
+              : isUpgrade
+                ? 'انتقال داده‌ها به PocketBase'
+                : 'راه‌اندازی اطلس'}
+      </h1>
+      {loading ? (
+        <p role="status">در حال بررسی داده‌های این دستگاه…</p>
+      ) : storageError ? (
+        <button
+          type="button"
+          className="soft-button"
+          onClick={() => window.location.reload()}
+        >
+          تلاش دوباره
+        </button>
+      ) : (
+        <>
+          {isUpgrade && (
+            <p>
+              اطلس داده‌های ذخیره‌شده در این مرورگر را با داده‌های حساب
+              PocketBase ادغام می‌کند. این مرحله را روی همهٔ دستگاه‌ها، با همان
+              آدرس و حساب، انجام بده.
+            </p>
+          )}
+          {editing && (
+            <p>
+              برای ورود دوباره رمز را وارد کن. برای اتصال به حسابی دیگر، آدرس و
+              ایمیل را تغییر بده و شناسهٔ اختیاری را پاک یا جایگزین کن.
+            </p>
+          )}
+          {!editing && (
+            <details className="atlas-setup-guide" open={!isUpgrade}>
+              <summary>راهنمای راه‌اندازی PocketBase</summary>
+              <ol>
+                <li>PocketBase را روی سروری با HTTPS راه‌اندازی کن.</li>
+                <li>
+                  در مجموعهٔ <bdi>users</bdi> یک کاربر با ایمیل و رمز بساز.
+                </li>
+                <li>
+                  مجموعهٔ <bdi>workspaces</bdi> را با فیلدهای <bdi>owner</bdi> و{' '}
+                  <bdi>data</bdi> بساز و دسترسی را به مالک محدود کن.
+                </li>
+              </ol>
+              <p>
+                <a
+                  href="https://github.com/farahzadieng/Atlas/blob/main/README_AUTH_SETUP.md"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  مراحل کامل و قوانین دسترسی
+                </a>
+              </p>
+              <p>
+                برای دریافت دیتابیس رایگان می‌توانی به{' '}
+                <a href="mailto:farahzadi@outlook.com">
+                  <bdi>farahzadi@outlook.com</bdi>
+                </a>{' '}
+                ایمیل بزنی.
+              </p>
+            </details>
+          )}
+          <form
+            onSubmit={(event) => void submit(event)}
+            className="atlas-setup-form"
+            aria-busy={Boolean(progress)}
+          >
+            <label>
+              آدرس API
+              <input
+                type="url"
+                required
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://db.example.com"
+                autoComplete="url"
+                spellCheck={false}
+                disabled={Boolean(progress)}
+              />
+            </label>
+            <label>
+              ایمیل حساب
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="username"
+                disabled={Boolean(progress)}
+              />
+            </label>
+            <label>
+              شناسهٔ کاربر (اختیاری)
+              <input
+                type="text"
+                value={userId}
+                onChange={(event) => setUserId(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={Boolean(progress)}
+              />
+            </label>
+            <label>
+              رمز کاربر
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                disabled={Boolean(progress)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="primary"
+              disabled={Boolean(progress)}
+            >
+              {isUpgrade ? 'اتصال و انتقال داده‌ها' : 'اتصال به PocketBase'}
+            </button>
+            {editing && (
+              <button
+                type="button"
+                className="soft-button"
+                disabled={Boolean(progress)}
+                onClick={() => {
+                  setPassword('')
+                  setEditing(false)
+                }}
+              >
+                بازگشت به اطلس
+              </button>
+            )}
+            {progress && <p role="status">{progress}</p>}
+            {error && (
+              <p role="alert" className="atlas-auth-error">
+                {error}
+              </p>
+            )}
+          </form>
+        </>
+      )}
+      {storageError && (
+        <p role="alert" className="atlas-auth-error">
+          {error}
+        </p>
+      )}
+    </>
+  )
+  return (
+    <main className="atlas-auth-screen" dir="rtl">
+      {isUpgrade ? (
+        <dialog
+          className="atlas-auth-panel atlas-migration-dialog"
+          aria-labelledby="atlas-setup-title"
+          ref={(dialog) => {
+            if (dialog && !dialog.open) dialog.showModal()
+          }}
+          onCancel={(event) => event.preventDefault()}
+        >
+          {content}
+        </dialog>
+      ) : (
+        <section
+          className="atlas-auth-panel"
+          aria-labelledby="atlas-setup-title"
+        >
+          {content}
+        </section>
+      )}
+    </main>
+  )
 }
-
-export default function AuthGate() { return <CloudAuthGate /> }
