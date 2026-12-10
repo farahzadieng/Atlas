@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./cloudSync', () => ({ requestCloudSync: vi.fn() }))
 
-import { db, importBackup, selectWorkspace } from './db'
+import { db, importBackup, readRecords, selectWorkspace } from './db'
 import { requestCloudSync } from './cloudSync'
 import { syncCardChanges } from './cardSync'
 import { Workspace } from './workspace'
@@ -19,6 +19,38 @@ function backup(data: object) {
 }
 
 describe('backup import', () => {
+  it('restores tips without changing their Markdown whitespace', async () => {
+    const tip = {
+      id: 'tip',
+      title: 'فرمان Git',
+      markdownBody: '  ```sh\n  git status\n  ```\n',
+      createdAt: 1,
+      updatedAt: 2,
+    }
+    const payload = {
+      format: 'atlas-backup',
+      version: 4,
+      projects: [],
+      cards: [],
+      prompts: [],
+      inbox: [],
+      activity: [],
+      projectTypes: [],
+      tips: [tip],
+    }
+    expect(await importBackup(backup(payload))).toMatchObject({ tips: 1 })
+    expect((await readRecords()).tips).toEqual([tip])
+    await expect(
+      importBackup(
+        backup({
+          ...payload,
+          tips: [{ ...tip, markdownBody: 42 }],
+        }),
+      ),
+    ).rejects.toThrow()
+    expect(await db.tips.get(tip.id)).toEqual(tip)
+  })
+
   it('merges v1 projects and normalizes legacy archive status', async () => {
     await db.projects.put({
       id: 'keep',

@@ -5,6 +5,49 @@ import { readLegacyWorkspace } from './legacy'
 import { Workspace, type Change } from './workspace'
 
 describe('PocketBase migration', () => {
+  it('can receive and edit tips in a cache written before the tips table', async () => {
+    const workspace = new Workspace(crypto.randomUUID())
+    await workspace.stage([], false)
+    const cache = await openDB('atlas-pocketbase-cache')
+    try {
+      const previous = await cache.get('workspaces', workspace.scope)
+      delete previous.entries.tips
+      await cache.put('workspaces', previous, workspace.scope)
+
+      expect((await workspace.read()).entries.tips.size).toBe(0)
+      const tip = {
+        id: 'markdown-tip',
+        title: 'نکته',
+        markdownBody: '## Heading',
+      }
+      await workspace.receive([
+        {
+          id: 'remote-tip',
+          changes: [
+            { table: 'tips', id: tip.id, time: 1, source: 'edit', value: tip },
+          ],
+        },
+      ])
+      expect((await workspace.read()).entries.tips.get(tip.id)?.value).toEqual(
+        tip,
+      )
+      await workspace.edit((_, write) => write('tips', tip.id, null))
+      const state = await workspace.read()
+      expect(state.entries.tips.get(tip.id)?.value).toBeNull()
+      expect(
+        [...state.outbox.values()].flatMap((batch) => batch.tipChanges ?? []),
+      ).toContainEqual(
+        expect.objectContaining({ table: 'tips', id: tip.id, value: null }),
+      )
+      expect(
+        [...state.outbox.values()].flatMap((batch) => batch.changes),
+      ).not.toContainEqual(expect.objectContaining({ table: 'tips' }))
+      expect(state.entries.projectTypes.has('app')).toBe(true)
+    } finally {
+      cache.close()
+    }
+  })
+
   it('coalesces older and newer snapshots in either order and keeps new deletions', async () => {
     const row = (id: string, time: number): Change => ({
       table: 'projects',

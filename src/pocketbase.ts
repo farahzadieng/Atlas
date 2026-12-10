@@ -2,10 +2,12 @@ import PocketBase, {
   BaseAuthStore,
   ClientResponseError,
   type RecordModel,
+  type RecordListOptions,
 } from 'pocketbase'
 import { connectionScope, saveToken, type Connection } from './deviceSettings'
 import { snapshotChanges } from './legacy'
 import {
+  fullBatchReceipt,
   stableJson,
   tables,
   Workspace,
@@ -97,14 +99,52 @@ function readChanges(record: WorkspaceRecord): Change[] {
   }
   const payload = data as Record<string, unknown>
   if (payload.format === 'atlas-sync-v1') {
-    if (!Array.isArray(payload.changes) || !payload.changes.every(isChange)) {
+    const { changes, tipChanges = [] } = payload
+    if (
+      !Array.isArray(changes) ||
+      !changes.every(isChange) ||
+      !Array.isArray(tipChanges) ||
+      !tipChanges.every((change) => isChange(change) && change.table === 'tips')
+    ) {
       throw new Error('قالب تغییرات ذخیره‌شده در PocketBase معتبر نیست.')
     }
-    return payload.changes
+    return [...changes, ...tipChanges]
   }
   if (tables.some((table) => Array.isArray(payload[table])))
     return snapshotChanges(payload)
   throw new Error('قالب یک رکورد در مجموعهٔ workspaces با اطلس سازگار نیست.')
+}
+
+function workspaceError(error: unknown, action: 'list' | 'create') {
+  if (!(error instanceof ClientResponseError)) return error
+  if (
+    error.status === 404 &&
+    /missing collection context/i.test(error.response?.message ?? '')
+  ) {
+    return new Error(
+      'ورود موفق بود، اما مجموعهٔ workspaces روی این سرویس پیدا نشد. در پنل مدیریت PocketBase یک مجموعهٔ Base با نام دقیق workspaces بساز یا الگوی راهنمای اطلس را وارد کن.',
+    )
+  }
+  if (error.status === 403 || error.status === 404 || error.status === 400) {
+    if (action === 'list') {
+      return new Error(
+        'خواندن مجموعهٔ workspaces انجام نشد. قانون List و فیلد owner را در پنل PocketBase بررسی کن.',
+      )
+    }
+    const fields = error.response?.data ?? {}
+    if (fields.owner)
+      return new Error(
+        'PocketBase فیلد owner را نپذیرفت. این فیلد باید یک Relation تک‌انتخابی به مجموعهٔ users باشد.',
+      )
+    if (fields.data || fields.id)
+      return new Error(
+        'PocketBase فیلد data یا id را نپذیرفت. نوع و سقف فیلد JSON و تنظیم پیش‌فرض id را بررسی کن.',
+      )
+    return new Error(
+      'PocketBase اجازهٔ ساخت رکورد در workspaces را نداد. قانون Create باید به کاربر اجازهٔ ثبت رکورد با شناسهٔ خودش در owner بدهد.',
+    )
+  }
+  return error
 }
 
 export class PocketBaseSession {
@@ -158,6 +198,12 @@ export class PocketBaseSession {
     if (this.persisted) await saveToken(this.connection, token)
   }
 
+  private list(limit: number, options: RecordListOptions) {
+    return this.records.getList(1, limit, options).catch((error) => {
+      throw workspaceError(error, 'list')
+    })
+  }
+
   async synchronize(legacy?: Change[], onReceived?: () => void) {
     await this.refresh()
     const changed = await this.pull()
@@ -186,19 +232,21 @@ export class PocketBaseSession {
         owner,
         after,
       })
-      const { items } = await this.records.getList(1, 200, {
+      const { items } = await this.list(200, {
         sort: 'id',
         skipTotal: true,
         filter,
         fields: 'id,owner',
       })
-      const missing = items.filter((record) => !received.has(record.id))
+      const missing = items.filter(
+        (record) => !received.has(fullBatchReceipt(record.id)),
+      )
       for (let offset = 0; offset < missing.length; offset += 40) {
         const requested = missing.slice(offset, offset + 40)
         const requestedIds = requested
           .map(({ id }) => this.client.filter('id = {:id}', { id }))
           .join(' || ')
-        const page = await this.records.getList(1, requested.length, {
+        const page = await this.list(requested.length, {
           skipTotal: true,
           filter:
             this.client.filter('owner = {:owner}', { owner }) +
@@ -243,7 +291,7 @@ export class PocketBaseSession {
         !(error instanceof ClientResponseError) ||
         ![400, 409].includes(error.status)
       )
-        throw error
+        throw workspaceError(error, 'create')
       const { items } = await this.records
         .getList(1, 1, {
           filter: this.client.filter('owner = {:owner} && id = {:id}', {
@@ -252,17 +300,17 @@ export class PocketBaseSession {
           }),
         })
         .catch(() => {
-          throw error
+          throw workspaceError(error, 'create')
         })
       if (
         items[0]?.owner !== owner ||
         stableJson(items[0].data) !== stableJson(data)
       )
-        throw error
+        throw workspaceError(error, 'create')
       return
     }
     // A create rule can succeed even when a misconfigured list rule hides the new data.
-    const { items } = await this.records.getList(1, 1, {
+    const { items } = await this.list(1, {
       filter: this.client.filter('owner = {:owner} && id = {:id}', {
         owner,
         id,
@@ -283,9 +331,6 @@ export function cloudConnectionError(error: unknown) {
   if (error instanceof ClientResponseError) {
     if (error.status === 401)
       return 'نشست PocketBase پایان یافته است. رمز حساب را دوباره وارد کن.'
-    if ([400, 403, 404].includes(error.status)) {
-      return 'به مجموعهٔ workspaces دسترسی نیست یا رکورد پذیرفته نشد. ساختار مجموعه، سقف فیلد data و قوانین دسترسی را بررسی کن.'
-    }
     if (error.status === 413)
       return 'حجم رکورد بیش از حد مجاز سرور است. سقف حجم درخواست را بررسی کن.'
     return 'PocketBase پاسخ نداد. آدرس سرویس، اتصال اینترنت و تنظیمات CORS را بررسی کن.'

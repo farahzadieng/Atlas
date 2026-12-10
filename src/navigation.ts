@@ -5,6 +5,7 @@ export type Page =
   | 'planner'
   | 'prompts'
   | 'inbox'
+  | 'tips'
   | 'settings'
 
 export interface NavigationEntry {

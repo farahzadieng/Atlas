@@ -4,6 +4,7 @@ export const tables = [
   'projects',
   'cards',
   'prompts',
+  'tips',
   'inbox',
   'activity',
   'projectTypes',
@@ -17,7 +18,15 @@ export type Change = {
   source: 'default' | 'legacy' | 'edit'
   value: Row | null
 }
-export type Batch = { format: 'atlas-sync-v1'; changes: Change[] }
+export type Batch = {
+  format: 'atlas-sync-v1'
+  changes: Change[]
+  tipChanges?: Change[]
+}
+
+// Earlier clients acknowledge only the base changes. Track full receipts
+// separately so an upgraded client also reads tips from those batches.
+export const fullBatchReceipt = (id: string) => `tips:${id}`
 
 type WorkspaceState = {
   entries: Record<TableName, Map<string, Change>>
@@ -60,6 +69,7 @@ function emptyState(): WorkspaceState {
       projects: new Map(),
       cards: new Map(),
       prompts: new Map(),
+      tips: new Map(),
       inbox: new Map(),
       activity: new Map(),
       projectTypes: new Map(),
@@ -91,8 +101,15 @@ function enqueue(state: WorkspaceState, changes: Change[]) {
   let group: Change[] = []
   let bytes = 0
   function save() {
-    if (group.length)
-      state.outbox.set(randomId(), { format: 'atlas-sync-v1', changes: group })
+    if (group.length) {
+      // Older clients can still sync the base changes in this batch.
+      const tipChanges = group.filter((change) => change.table === 'tips')
+      state.outbox.set(randomId(), {
+        format: 'atlas-sync-v1',
+        changes: group.filter((change) => change.table !== 'tips'),
+        ...(tipChanges.length && { tipChanges }),
+      })
+    }
     group = []
     bytes = 0
   }
@@ -113,19 +130,26 @@ const openCache = () =>
     },
   }))
 
+// Cached workspaces from earlier releases lack the tips map.
+function withCurrentTables(state?: WorkspaceState): WorkspaceState {
+  if (!state) return emptyState()
+  state.entries.tips ??= new Map()
+  return state
+}
+
 export class Workspace {
   constructor(readonly scope: string) {}
 
   async read() {
-    return (
-      (await (await openCache()).get('workspaces', this.scope)) ?? emptyState()
+    return withCurrentTables(
+      await (await openCache()).get('workspaces', this.scope),
     )
   }
 
   private async update<T>(action: (state: WorkspaceState) => T) {
     const tx = (await openCache()).transaction('workspaces', 'readwrite')
     try {
-      const state = (await tx.store.get(this.scope)) ?? emptyState()
+      const state = withCurrentTables(await tx.store.get(this.scope))
       const result = action(state)
       await tx.store.put(state, this.scope)
       await tx.done
@@ -177,6 +201,7 @@ export class Workspace {
         for (const change of changes)
           changed = applyChange(state, change) || changed
         state.received.add(id)
+        state.received.add(fullBatchReceipt(id))
       }
       return changed
     })
@@ -186,6 +211,7 @@ export class Workspace {
     await this.update((state) => {
       state.outbox.delete(id)
       state.received.add(id)
+      state.received.add(fullBatchReceipt(id))
     })
   }
 

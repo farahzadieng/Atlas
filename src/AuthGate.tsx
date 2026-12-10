@@ -5,8 +5,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ClipboardEvent,
 } from 'react'
 import { selectWorkspace } from './db'
+import { parseConnectionPaste, type ConnectionField } from './connectionPaste'
 import {
   loadLegacyEmail,
   loadSettings,
@@ -124,6 +126,23 @@ export default function AuthGate() {
     setPassword('')
     setError('')
     setEditing(true)
+  }
+
+  function paste(
+    field: ConnectionField,
+    event: ClipboardEvent<HTMLInputElement>,
+  ) {
+    const values = parseConnectionPaste(
+      field,
+      event.clipboardData.getData('text/plain'),
+    )
+    if (!values) return
+    event.preventDefault()
+    if (values.url !== undefined) setUrl(values.url)
+    if (values.email !== undefined) setEmail(values.email)
+    if (values.userId !== undefined) setUserId(values.userId)
+    if (values.password !== undefined) setPassword(values.password)
+    setError('')
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -247,6 +266,7 @@ export default function AuthGate() {
                 required
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
+                onPaste={(event) => paste('url', event)}
                 placeholder="https://db.example.com"
                 autoComplete="url"
                 spellCheck={false}
@@ -260,6 +280,7 @@ export default function AuthGate() {
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
+                onPaste={(event) => paste('email', event)}
                 autoComplete="username"
                 disabled={Boolean(progress)}
               />
@@ -270,6 +291,7 @@ export default function AuthGate() {
                 type="text"
                 value={userId}
                 onChange={(event) => setUserId(event.target.value)}
+                onPaste={(event) => paste('userId', event)}
                 autoComplete="off"
                 spellCheck={false}
                 disabled={Boolean(progress)}
@@ -282,6 +304,7 @@ export default function AuthGate() {
                 required
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
+                onPaste={(event) => paste('password', event)}
                 autoComplete="current-password"
                 disabled={Boolean(progress)}
               />

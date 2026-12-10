@@ -1,6 +1,6 @@
-import { type ReactNode } from 'react'
-import { X, FileText, FolderKanban, Edit3 } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { useRef, type ReactNode } from 'react'
+import { X, FileText, FolderKanban, Edit3, Clipboard } from 'lucide-react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { type Project } from './db'
 import { statusText, timeFmt } from './presentation'
@@ -42,16 +42,26 @@ export function Modal({
 export function Markdown({
   value,
   onToggle,
+  bilingual = false,
+  copyCode,
 }: {
   value: string
   onToggle?: (index: number) => void
+  bilingual?: boolean
+  copyCode?: (code: string) => void
 }) {
   let checkIndex = 0
   return (
-    <div className="markdown">
+    <div className={bilingual ? 'markdown markdown-bilingual' : 'markdown'}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          ...(bilingual && bilingualBlocks),
+          ...(copyCode && {
+            pre: ({ children }) => (
+              <CopyableCode onCopy={copyCode}>{children}</CopyableCode>
+            ),
+          }),
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer">
               {children}
@@ -76,6 +86,66 @@ export function Markdown({
       >
         {value || '_'}
       </ReactMarkdown>
+    </div>
+  )
+}
+
+const bilingualBlocks: Components = {
+  p: ({ children }) => <p dir="auto">{children}</p>,
+  h1: ({ children }) => <h1 dir="auto">{children}</h1>,
+  h2: ({ children }) => <h2 dir="auto">{children}</h2>,
+  h3: ({ children }) => <h3 dir="auto">{children}</h3>,
+  h4: ({ children }) => <h4 dir="auto">{children}</h4>,
+  h5: ({ children }) => <h5 dir="auto">{children}</h5>,
+  h6: ({ children }) => <h6 dir="auto">{children}</h6>,
+  li: ({ children, className }) => (
+    <li className={className} dir="auto">
+      {children}
+    </li>
+  ),
+  th: ({ children, style }) => (
+    <th style={style} dir="auto">
+      {children}
+    </th>
+  ),
+  td: ({ children, style }) => (
+    <td style={style} dir="auto">
+      {children}
+    </td>
+  ),
+  code: ({ children, className }) => (
+    <code className={className} dir="ltr">
+      {children}
+    </code>
+  ),
+}
+
+function CopyableCode({
+  children,
+  onCopy,
+}: {
+  children: ReactNode
+  onCopy: (code: string) => void
+}) {
+  const pre = useRef<HTMLPreElement>(null)
+  return (
+    <div className="markdown-code-block">
+      <div className="markdown-code-toolbar">
+        <button
+          type="button"
+          className="soft-button"
+          onClick={() => {
+            const code = pre.current?.textContent ?? ''
+            // Markdown adds a line ending to non-empty code blocks.
+            onCopy(code.replace(/\n$/, ''))
+          }}
+        >
+          <Clipboard size={15} aria-hidden="true" /> کپی کد
+        </button>
+      </div>
+      <pre ref={pre} dir="ltr">
+        {children}
+      </pre>
     </div>
   )
 }

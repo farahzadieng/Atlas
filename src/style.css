@@ -339,3 +339,57 @@
 
 .atlas-migration-dialog { color: var(--text); border: 1px solid var(--line); margin: auto; width: min(calc(100% - 32px), 440px); max-height: calc(100dvh - 32px); overflow: auto; }
 .atlas-migration-dialog::backdrop { background: rgb(10 16 25 / 55%); }
+.tips-heading, .tips-toolbar, .tips-list {
+  max-width: 920px;
+}
+.tips-toolbar .searchbox {
+  width: min(100%, 440px);
+  flex: initial;
+  min-height: 44px;
+}
+.tips-toolbar .searchbox:focus-within { outline: 2px solid var(--blue); }
+.tip-card { min-width: 0; }
+.tip-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block-end: 10px;
+  margin-block-end: 12px;
+  border-block-end: 1px solid var(--line);
+}
+.tip-card-heading h2 {
+  font-size: 1.15rem;
+  flex: 1;
+  min-width: 0;
+  margin: 8px 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.tip-card-heading .card-actions { flex-wrap: nowrap; }
+.tip-card-heading button, .tip-editor button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tip-editor { display: grid; gap: 8px; }
+.tip-editor textarea { text-align: start; unicode-bidi: plaintext; }
+.markdown-bilingual { text-align: start; }
+.markdown-bilingual ul, .markdown-bilingual ol { padding-inline: 25px; }
+.markdown-bilingual li { text-align: start; }
+.markdown-bilingual img { max-width: 100%; height: auto; }
+.markdown-bilingual code { unicode-bidi: isolate; }
+.markdown-code-block {
+  min-width: 0;
+  margin-block: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+.markdown-code-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  border-block-end: 1px solid var(--line);
+  padding: 2px 6px;
+}
+.markdown-code-toolbar button { min-height: 44px; }
+.markdown .markdown-code-block pre { margin: 0; background: transparent; }

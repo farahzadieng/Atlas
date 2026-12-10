@@ -55,6 +55,13 @@ export interface Prompt {
   createdAt: number
   updatedAt: number
 }
+export interface Tip {
+  id: string
+  title: string
+  markdownBody: string
+  createdAt: number
+  updatedAt: number
+}
 export interface InboxItem {
   id: string
   content: string
@@ -91,22 +98,16 @@ export function saveDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 export async function exportBackup() {
-  const { projects, cards, prompts, inbox, activity, projectTypes } =
-    await readRecords()
+  const records = await readRecords()
   saveDownload(
     new Blob(
       [
         JSON.stringify(
           {
             format: 'atlas-backup',
-            version: 3,
+            version: 4,
             exportedAt: new Date().toISOString(),
-            projects,
-            cards,
-            prompts,
-            inbox,
-            activity,
-            projectTypes,
+            ...records,
           },
           null,
           2,
@@ -123,13 +124,14 @@ export async function importBackup(file: File) {
   const raw: unknown = JSON.parse(await file.text())
   if (!raw || typeof raw !== 'object') throw Error('فایل نامعتبر است.')
   const v = raw as Record<string, unknown>
-  if (v.format !== 'atlas-backup' || ![1, 2, 3].includes(Number(v.version)))
+  if (v.format !== 'atlas-backup' || ![1, 2, 3, 4].includes(Number(v.version)))
     throw Error('فرمت بکاپ معتبر نیست.')
   const tables = [
     'projects',
     'inbox',
     ...(Number(v.version) >= 2 ? ['cards', 'prompts', 'activity'] : []),
     ...(Number(v.version) >= 3 ? ['projectTypes'] : []),
+    ...(Number(v.version) >= 4 ? ['tips'] : []),
   ] as const
   for (const key of tables) {
     if (!Array.isArray(v[key]) || (v[key] as unknown[]).length > 100000)
@@ -163,6 +165,7 @@ export async function importBackup(file: File) {
   const prompts = (v.prompts ?? []) as Prompt[]
   const activity = (v.activity ?? []) as Activity[]
   const projectTypes = (v.projectTypes ?? []) as ProjectCategory[]
+  const tips = Number(v.version) >= 4 ? (v.tips as Tip[]) : []
   if (
     projects.some(
       (p) =>
@@ -172,7 +175,17 @@ export async function importBackup(file: File) {
     cards.some(
       (c) => !c.projectId || !c.type || typeof c.markdownBody !== 'string',
     ) ||
-    prompts.some((p) => !p.title || !Array.isArray(p.tags))
+    prompts.some((p) => !p.title || !Array.isArray(p.tags)) ||
+    tips.some(
+      (tip) =>
+        !tip.id ||
+        typeof tip.title !== 'string' ||
+        !tip.title.trim() ||
+        typeof tip.markdownBody !== 'string' ||
+        !tip.markdownBody.trim() ||
+        !Number.isFinite(tip.createdAt) ||
+        !Number.isFinite(tip.updatedAt),
+    )
   )
     throw Error('اطلاعات اصلی فایل ناقص است.')
   await db.transaction((tx) => {
@@ -181,12 +194,14 @@ export async function importBackup(file: File) {
     tx.inbox.bulkPut(inbox)
     tx.cards.bulkPut(cards)
     tx.prompts.bulkPut(prompts)
+    tx.tips.bulkPut(tips)
     tx.activity.bulkPut(activity)
   })
   return {
     projects: projects.length,
     cards: cards.length,
     prompts: prompts.length,
+    tips: tips.length,
     inbox: inbox.length,
   }
 }
@@ -242,6 +257,7 @@ type AtlasRows = {
   projects: Project
   cards: Card
   prompts: Prompt
+  tips: Tip
   inbox: InboxItem
   activity: Activity
   projectTypes: ProjectCategory
@@ -340,6 +356,7 @@ function transactionTables(entries: Entries, write: Write) {
     projects: transactionTable('projects', entries.projects, write),
     cards: transactionTable('cards', entries.cards, write),
     prompts: transactionTable('prompts', entries.prompts, write),
+    tips: transactionTable('tips', entries.tips, write),
     inbox: transactionTable('inbox', entries.inbox, write),
     activity: transactionTable('activity', entries.activity, write),
     projectTypes: transactionTable('projectTypes', entries.projectTypes, write),
@@ -386,6 +403,7 @@ export const db = {
   projects: table('projects'),
   cards: table('cards'),
   prompts: table('prompts'),
+  tips: table('tips'),
   inbox: table('inbox'),
   activity: table('activity'),
   projectTypes: table('projectTypes'),
@@ -397,6 +415,7 @@ export async function readRecords() {
     projects: liveRows(entries, 'projects'),
     cards: liveRows(entries, 'cards'),
     prompts: liveRows(entries, 'prompts'),
+    tips: liveRows(entries, 'tips'),
     inbox: liveRows(entries, 'inbox'),
     activity: liveRows(entries, 'activity'),
     projectTypes: liveRows(entries, 'projectTypes'),

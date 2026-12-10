@@ -297,8 +297,8 @@ export function Settings({
             <h2>نسخه پشتیبان</h2>
           </div>
           <p className="muted">
-            اطلاعات پروژه‌ها، کارت‌ها، پرامپت‌ها و اینباکس در یک فایل JSON ذخیره
-            می‌شوند.
+            اطلاعات پروژه‌ها، کارت‌ها، پرامپت‌ها، نکته‌ها و اینباکس در یک فایل
+            JSON ذخیره می‌شوند.
           </p>
           <div className="action-row">
             <button className="primary" onClick={() => void exportBackup()}>

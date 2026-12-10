@@ -21,6 +21,7 @@ import {
   CircleAlert,
   FolderPlus,
   History,
+  Lightbulb,
 } from 'lucide-react'
 import {
   db,
@@ -32,6 +33,7 @@ import {
   type Project,
   type Card,
   type Prompt,
+  type Tip,
   type Activity,
 } from './db'
 import { syncCardChanges } from './cardSync'
@@ -45,11 +47,13 @@ import { Inbox } from './views/Inbox'
 import { ProjectModal } from './forms/ProjectModal'
 import { CardModal } from './forms/CardModal'
 import { PromptModal } from './forms/PromptModal'
+import { TipModal } from './forms/TipModal'
 import { Dashboard } from './views/Dashboard'
 import { Projects } from './views/Projects'
 import { ProjectNotebook } from './views/ProjectNotebook'
 import { Planner } from './views/Planner'
 import { Prompts } from './views/Prompts'
+import { Tips } from './views/Tips'
 import { Settings } from './views/Settings'
 import { CloudSyncStatus } from './views/CloudSyncStatus'
 
@@ -61,6 +65,7 @@ const navigation = [
   ['planner', 'برنامه و کارها', CalendarDays, 'T'],
   ['prompts', 'مدیریت پرامپت', BookOpen, 'M'],
   ['inbox', 'اینباکس', InboxIcon, 'I'],
+  ['tips', 'نکته‌ها', Lightbulb, 'K'],
   ['settings', 'تنظیمات', Settings2, 'S'],
 ] as const
 
@@ -100,13 +105,15 @@ function App({
     ),
     [cardForm, setCardForm] = useState<Card | null | undefined>(undefined),
     [promptForm, setPromptForm] = useState<Prompt | null | undefined>(undefined)
+  const [tipForm, setTipForm] = useState<Tip | null | undefined>(undefined)
   const [focusProjectTitle, setFocusProjectTitle] = useState(false)
   const [shortcutArmed, setShortcutArmed] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
   const modalOpen =
     projectForm !== undefined ||
     cardForm !== undefined ||
-    promptForm !== undefined
+    promptForm !== undefined ||
+    tipForm !== undefined
   const shortcutPrefix = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
     ? '⌘ J'
     : 'Ctrl J'
@@ -218,6 +225,7 @@ function App({
         setFocusProjectTitle(false)
         setCardForm(undefined)
         setPromptForm(undefined)
+        setTipForm(undefined)
         openEntry(
           next,
           next.index < entryRef.current.index ? 'back' : 'forward',
@@ -467,7 +475,13 @@ function App({
       return
     try {
       const n = await importBackup(file)
-      const message = `${n.projects} پروژه، ${n.cards} کارت و ${n.prompts} پرامپت بازیابی شد.`
+      const restored = [
+        `${n.projects} پروژه`,
+        `${n.cards} کارت`,
+        `${n.prompts} پرامپت`,
+      ]
+      if (n.tips) restored.push(`${n.tips} نکته`)
+      const message = `${restored.join('، ')} بازیابی شد.`
       if (n.cards) void syncCardChanges(toast, message)
       else toast(message)
     } catch (e) {
@@ -526,6 +540,7 @@ function App({
             <button
               key={id}
               onClick={() => openSidebarItem(id)}
+              aria-current={page === id ? 'page' : undefined}
               className={`nav-entry ${page === id || (page === 'project' && id === 'projects') ? 'active' : ''}`}
             >
               <Icon size={19} />
@@ -671,6 +686,9 @@ function App({
           {page === 'inbox' && (
             <Inbox projects={projects} toast={toast} inbox={inbox} />
           )}
+          {page === 'tips' && (
+            <Tips tips={records?.tips} onEdit={setTipForm} toast={toast} />
+          )}
           {page === 'settings' && (
             <Settings
               connection={connection}
@@ -729,6 +747,16 @@ function App({
           }}
         />
       )}
+      {tipForm !== undefined && (
+        <TipModal
+          initial={tipForm}
+          onClose={() => setTipForm(undefined)}
+          onSaved={() => {
+            setTipForm(undefined)
+            toast('نکته ذخیره شد.')
+          }}
+        />
+      )}
       {notice && (
         <div className="toast" role={notice.warning ? 'alert' : 'status'}>
           {notice.warning ? <CircleAlert size={17} /> : <Check size={17} />}
@@ -736,20 +764,29 @@ function App({
         </div>
       )}
       <nav className="mobile-tabs">
-        {navigation.slice(0, 5).map(([id, label, Icon]) => (
-          <button
-            key={id}
-            className={
-              page === id || (page === 'project' && id === 'projects')
-                ? 'active'
-                : ''
-            }
-            onClick={() => go(id)}
-          >
-            <Icon size={20} />
-            <span>{label}</span>
-          </button>
-        ))}
+        {navigation
+          .filter(([id]) => id !== 'settings')
+          .map(([id, label, Icon]) => (
+            <button
+              key={id}
+              aria-current={page === id ? 'page' : undefined}
+              className={
+                page === id || (page === 'project' && id === 'projects')
+                  ? 'active'
+                  : ''
+              }
+              onClick={() => go(id)}
+            >
+              <Icon size={20} />
+              <span>
+                {id === 'planner'
+                  ? 'برنامه'
+                  : id === 'prompts'
+                    ? 'پرامپت‌ها'
+                    : label}
+              </span>
+            </button>
+          ))}
       </nav>
     </div>
   )
